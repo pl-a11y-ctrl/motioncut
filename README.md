@@ -21,6 +21,14 @@ Während der Wiedergabe einen Hotkey drücken: MotionCut setzt einen Clip von *V
 - Highlight-Komposition mit Überblendung
 - Export der Schnittliste als CSV oder EDL (CMX3600)
 
+## Spuren und Ordner
+
+- Clips lassen sich nicht vor 00:00 schieben.
+- Clip in der Timeline nach oben/unten ziehen: wechselt die Spur.
+- **Ordner** (Projekt-Panel → „Neuer Ordner“): Clips aus der Timeline oder Einträge der Schnittliste auf einen Ordner ziehen.
+  Jeder Ordner ist eine eigene Montage, die Clips werden hintereinander angehängt. Ordner anklicken zum Schneiden, „Rendern“ exportiert ihn.
+  Aus der Timeline wird verschoben, mit gedrückter Alt-/Wahltaste kopiert. Clips aus der Schnittliste werden immer kopiert.
+
 ## Weitere Funktionen
 
 Kompositionen, Import von Video/Bild/Audio, Text- und Farbflächen-Ebenen, Timeline mit Verschieben/Trimmen/Teilen,
@@ -53,7 +61,7 @@ Ab Version 1.1.0 aktualisiert sich die App selbst:
 - **Ohne Internet** startet die zuletzt geladene Version.
 - **Neue App-Versionen** (Änderungen an `main.js`/`preload.js`) meldet die App über den Button **„Neue App-Version …“**, der zum Release führt.
 
-Neue DMG: `version` in `package.json` erhöhen und auf `main` pushen – GitHub Actions baut die DMGs und legt das Release an.
+Änderungen an `index.html` erreichen die App automatisch. Neue DMG (nur bei Änderungen an `main.js`, `preload.js` oder dem Icon): `version` in `package.json` erhöhen und auf `main` pushen – GitHub Actions baut die DMGs und legt das Release an.
 
 ## Starten
 

@@ -49,6 +49,9 @@ html.app #top .sp{app-region:drag;-webkit-app-region:drag}
 #proj .list{overflow:auto;flex:1;padding:4px}
 .it{display:grid;grid-template-columns:22px 1fr;gap:2px 8px;padding:6px;border-radius:5px;cursor:pointer;align-items:center}
 .it:hover{background:var(--p2)}.it.sel{background:var(--sel)}
+.it.drop{outline:2px dashed var(--ac);outline-offset:-2px;background:#ff6a3d22}
+.ph button{margin-left:auto;padding:3px 8px;font-size:12px}
+.cut[draggable]{cursor:grab}
 .it .ty{grid-row:span 2;width:22px;height:22px;border-radius:4px;display:grid;place-items:center;font:600 11px "IBM Plex Mono";color:#111}
 .it b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .it small{color:var(--dim);font-size:12px}
@@ -206,7 +209,7 @@ body.maxview #stage{background:#000}
 
 <div id="main">
   <section id="proj" class="panel">
-    <div class="ph"><h2>Projekt</h2></div>
+    <div class="ph"><h2>Projekt</h2><button id="bFolder" title="Neuer Ordner für eine eigene Montage">Neuer Ordner</button></div>
     <div class="list" id="projList"></div>
     <div id="drop">Dateien hierher ziehen<br>oder auf die Timeline</div>
   </section>
@@ -623,10 +626,29 @@ function cutsEDL(){
 /* ---------- project panel ---------- */
 function renderProject(){
  const kinds={video:['VID','#5b8def'],image:['IMG','#4fb68a'],audio:['AUD','#9b6bd6'],gen:['GEN','#e8a33d']};
- let h='<div class="grp">Kompositionen</div>'+S.comps.map(c=>`<div class="it${c.id===S.cur?' sel':''}" data-comp="${c.id}" title="Klicken zum Öffnen"><span class="ty" style="background:#ff6a3d">KMP</span><b>${esc(c.name)}</b><small>${c.w}×${c.h} · ${c.fps} fps · ${secs(c.dur)}</small></div>`).join('');
+ const ci=c=>`<div class="it${c.id===S.cur?' sel':''}" data-comp="${c.id}" title="${c.folder?'Ordner: Klicken zum Öffnen, Clips hierher ziehen':'Klicken zum Öffnen'}"><span class="ty" style="background:${c.folder?'#c9c14a':'#ff6a3d'}">${c.folder?'ORD':'KMP'}</span><b>${esc(c.name)}</b><small>${c.folder?`${c.layers.length} Clip${c.layers.length===1?'':'s'} · ${tc(montageEnd(c),c.fps).slice(0,8)}`:`${c.w}×${c.h} · ${c.fps} fps · ${secs(c.dur)}`}</small></div>`;
+ const fo=S.comps.filter(c=>c.folder);
+ let h='<div class="grp">Kompositionen</div>'+S.comps.filter(c=>!c.folder).map(ci).join('');
+ h+='<div class="grp">Ordner</div>'+(fo.map(ci).join('')||'<div class="hint" style="padding:2px 6px 6px">Clips aus der Timeline oder Schnittliste auf einen Ordner ziehen</div>');
  h+='<div class="grp">Footage</div>'+S.media.map(m=>{const[k,col]=kinds[m.kind];return `<div class="it${U.selMedia===m.id?' sel':''}" data-mid="${m.id}" draggable="true" title="Doppelklick oder auf die Timeline ziehen, um als Ebene einzufügen"><span class="ty" style="background:${col}">${k}</span><b>${esc(m.name)}</b><small>${m.kind==='image'?'Standbild':secs(m.dur)}${m.w?' · '+m.w+'×'+m.h:''}${m.missing?' · fehlt':''}</small></div>`}).join('');
  $('#projList').innerHTML=h;
  $('#compSel').innerHTML=S.comps.map(c=>`<option value="${c.id}"${c.id===S.cur?' selected':''}>${esc(c.name)}</option>`).join('');
+}
+function montageEnd(c){return c.layers.reduce((m,L)=>Math.max(m,L.out),0)}
+function newFolder(name){const c=comp();const nc={id:uid(),name:name||'Ordner '+(S.comps.filter(x=>x.folder).length+1),folder:true,w:c.w,h:c.h,fps:c.fps,dur:60,bg:c.bg,layers:[],cuts:[],cutN:0,wa:null};S.comps.push(nc);return nc}
+function appendToComp(dst,R,srcIn){const end=montageEnd(dst),off=end-srcIn;R.start+=off;R.in+=off;R.out+=off;Object.values(R.k).forEach(ks=>ks.forEach(k=>k.t+=off));dst.layers.unshift(R);if(R.out>dst.dur)dst.dur=Math.ceil(R.out);return off}
+function moveLayersTo(ids,tid,copy){
+ const src=comp(),dst=S.comps.find(c=>c.id===tid);if(!dst||dst===src)return;
+ const ls=src.layers.filter(L=>ids.includes(L.id)).sort((a,b)=>a.in-b.in);if(!ls.length)return;
+ ls.forEach(L=>{const R=copy?cloneLayer(L):L,i0=L.in;const cs=src.cuts.filter(x=>x.lid===L.id);const off=appendToComp(dst,R,i0);
+  cs.forEach(x=>{const y=copy?{...x,id:uid()}:x;y.lid=R.id;y.a+=off;y.b+=off;y.t+=off;y.n=++dst.cutN;dst.cuts.push(y)})});
+ if(!copy){src.layers=src.layers.filter(L=>!ids.includes(L.id));src.cuts=src.cuts.filter(x=>!ids.includes(x.lid));U.sel.clear()}
+ refresh();toast(`${ls.length} Clip${ls.length>1?'s':''} ${copy?'kopiert nach':'verschoben nach'} „${dst.name}“`);
+}
+function cutTo(cid,tid){
+ const c=comp(),x=c.cuts.find(y=>y.id===cid),L=x&&layer(x.lid),dst=S.comps.find(d=>d.id===tid);if(!L||!dst||dst===c)return;
+ const R=cloneLayer(L);R.in=x.a;R.out=x.b;R.ac=false;R.name=`${L.name} · Clip ${x.n}`;R.label=x.col;appendToComp(dst,R,x.a);
+ refresh();toast(`Clip ${x.n} in „${dst.name}“ eingefügt`);
 }
 function addMediaLayer(mid,t){
  const m=media(mid);if(!m)return;commit();const L=mkLayer('media',{mid,start:snapF(t??U.t)});
@@ -796,7 +818,14 @@ tracks.addEventListener('pointermove',e=>{
  if(DR.kind==='move'){
   let dt=t-DR.t0;const ni=snapT(o.in+dt,ex),no=snapT(o.out+dt,ex);
   const di=ni-(o.in+dt),dout=no-(o.out+dt); if(Math.abs(di)>1e-9&&(Math.abs(di)<=Math.abs(dout)||Math.abs(dout)<1e-9))dt+=di;else if(Math.abs(dout)>1e-9)dt+=dout;
-  dt=snapF(dt);
+  dt=snapF(dt);dt=Math.max(dt,-Math.min(...DR.movers.map(m=>m.o.in)));
+  // vertikal: Spur wechseln
+  if(!DR.dropComp){const rows=buildRows(),ri=Math.floor(clamp(e.offsetY,0,rows.length*ROWH-1)/ROWH),tr=rows[ri];
+   if(tr&&tr.L!==L){const ls=c.layers,from=ls.indexOf(L),to=ls.indexOf(tr.L);if(from>-1&&to>-1){ls.splice(from,1);ls.splice(to,0,L);DR.reordered=true;renderTL()}}}
+  // auf einen Ordner im Projekt-Panel gezogen?
+  const over=document.elementFromPoint(e.clientX,e.clientY)?.closest('#projList [data-comp]');
+  $$('#projList .drop').forEach(x=>x!==over&&x.classList.remove('drop'));
+  DR.dropComp=over&&over.dataset.comp!==S.cur?over.dataset.comp:null;if(DR.dropComp)over.classList.add('drop');
   DR.movers.forEach(({l,o,cuts})=>{l.start=o.start+dt;l.in=o.in+dt;l.out=o.out+dt;Object.entries(o.k).forEach(([p,ks])=>ks.forEach((k,i)=>l.k[p][i].t=k.t+dt));cuts.forEach(([cu,a,b,tt])=>{cu.a=a+dt;cu.b=b+dt;cu.t=tt+dt})});
  }else if(DR.kind==='trimIn'){let v=snapF(snapT(t,ex));const lo=fd!=null?L.start:-1e9;L.in=clamp(v,Math.max(lo,0),L.out-f)}
  else if(DR.kind==='trimOut'){let v=snapF(snapT(t,ex));const hi=fd!=null?L.start+fd:1e9;L.out=clamp(v,L.in+f,hi)}
@@ -804,7 +833,9 @@ tracks.addEventListener('pointermove',e=>{
  else if(DR.kind==='cutB'){const cu=DR.cut;cu.b=clamp(snapF(snapT(t,new Set([cu.id]))),cu.a+f,L.out)}
  reqDraw();
 });
-const endDrag=()=>{if(!DR)return;if(DR.snap&&DR.moved){hist.push(DR.snap);fut=[];renderSide()}DR=null;tracks.style.cursor='default';renderTL()};
+const endDrag=e=>{if(!DR)return;
+ $$('#projList .drop').forEach(x=>x.classList.remove('drop'));
+ if(DR.dropComp){const ids=DR.movers.map(m=>m.l.id),snap=DR.snap,tid=DR.dropComp;DR=null;S=JSON.parse(snap);hist.push(snap);fut=[];moveLayersTo(ids,tid,!!(e&&e.altKey));return}if(DR.snap&&DR.moved){hist.push(DR.snap);fut=[];renderSide()}DR=null;tracks.style.cursor='default';renderTL()};
 tracks.addEventListener('pointerup',endDrag);tracks.addEventListener('pointercancel',endDrag);
 tracks.addEventListener('dblclick',e=>{const h=hitTrack(e.offsetX,e.offsetY);if(h.cut){seek(h.cut.a);toast(`Clip ${h.cut.n}: ${tc(h.cut.a)} – ${tc(h.cut.b)}`)}else if(h.L){U.tab='layer';renderSide()}});
 function wheelTL(e){
@@ -895,7 +926,7 @@ function sideAC(){
  </div>
  <div class="sec"><h3>Schnittliste · ${esc(c.name)}</h3>
   <div class="stat"><div><b>${cuts.length}</b><span>Clips</span></div><div><b>${tc(tot).slice(3)}</b><span>Gesamtlänge</span></div></div>${bar}
-  ${cuts.map(x=>{const L=layer(x.lid);return `<div class="cut${U.selCut===x.id?' sel':''}" data-c="${x.id}"><span class="dot" style="background:${x.col}"></span><b>${x.n}</b><span class="cl">${esc(L?L.name:'Ebene gelöscht')} · ${esc(x.pn)}</span><span class="cd">${secs(x.b-x.a)}</span><span style="display:flex;gap:4px"><button data-a="cplay" title="Clip abspielen">${IC.play}</button><button data-a="cdel" title="Clip entfernen">×</button></span><span class="ct">${tc(x.a)} – ${tc(x.b)}</span></div>`}).join('')||'<p class="hint">Noch keine Clips. Starte die Wiedergabe und drücke einen Hotkey.</p>'}
+  ${cuts.map(x=>{const L=layer(x.lid);return `<div class="cut${U.selCut===x.id?' sel':''}" data-c="${x.id}" draggable="true" title="Auf einen Ordner im Projekt-Panel ziehen"><span class="dot" style="background:${x.col}"></span><b>${x.n}</b><span class="cl">${esc(L?L.name:'Ebene gelöscht')} · ${esc(x.pn)}</span><span class="cd">${secs(x.b-x.a)}</span><span style="display:flex;gap:4px"><button data-a="cplay" title="Clip abspielen">${IC.play}</button><button data-a="cdel" title="Clip entfernen">×</button></span><span class="ct">${tc(x.a)} – ${tc(x.b)}</span></div>`}).join('')||'<p class="hint">Noch keine Clips. Starte die Wiedergabe und drücke einen Hotkey.</p>'}
   <div class="f" style="margin-top:12px"><span>Überblendung</span><span class="in"><input type="number" min="0" step="0.1" value="${S.ac.xf}" data-s="xf"> s</span></div>
   <div class="btns"><button class="pri" data-a="hl"${cuts.length?'':' disabled'}>Highlight-Komposition erstellen</button></div>
   <div class="btns"><button data-a="splitall"${cuts.length?'':' disabled'}>An Clipgrenzen teilen</button><button data-a="keep"${cuts.length?'':' disabled'}>Nur Clips behalten</button><button data-a="clear"${cuts.length?'':' disabled'}>Liste leeren</button></div>
@@ -1011,7 +1042,7 @@ function compDialog(c,isNew){
  [{t:'Abbrechen'},{t:isNew?'Erstellen':'Übernehmen',pri:1,fn:()=>{
   const v={name:$('#dN').value||'Komp',w:Math.max(16,+$('#dW').value|0),h:Math.max(16,+$('#dH').value|0),fps:+$('#dF').value,dur:Math.max(1,parseDur($('#dD').value)||10),bg:$('#dB').value};
   commit();if(isNew){const nc={id:uid(),layers:[],cuts:[],cutN:0,wa:null,...v};S.comps.push(nc);S.cur=nc.id;U.t=0;U.sel.clear()}else{Object.assign(c,v);if(c.wa)c.wa=[Math.min(c.wa[0],c.dur),Math.min(c.wa[1],c.dur)];U.t=Math.min(U.t,c.dur)}
-  refresh();fitTL()}}]);
+  refresh();fitTL()}}].concat(!isNew&&S.comps.length>1?[{t:c.folder?'Ordner löschen':'Komposition löschen',fn:()=>{commit();S.comps=S.comps.filter(x=>x!==c);if(S.cur===c.id)S.cur=S.comps[0].id;U.sel.clear();refresh();fitTL();toast(`„${c.name}“ gelöscht`)}}]:[]));
  $('#dP').onchange=e=>{if(!e.target.value)return;const[w,h]=e.target.value.split('x');$('#dW').value=w;$('#dH').value=h};
 }
 function keysDialog(){
@@ -1083,7 +1114,7 @@ document.addEventListener('keydown',e=>{
   case 'o':if(sel[0])seek(sel[0].out-f);break;
   case 'b':commit();c.wa=[snapF(U.t),Math.max(snapF(U.t)+f,(c.wa||[0,c.dur])[1])];reqDraw();break;
   case 'n':commit();c.wa=[Math.min((c.wa||[0,c.dur])[0],snapF(U.t)-f),snapF(U.t)];if(c.wa[0]<0)c.wa[0]=0;reqDraw();break;
-  case '[':case ']':{if(!sel.length)break;commit();sel.forEach(L=>{if(L.lock)return;if(e.altKey){if(k==='['){if(U.t<L.out)L.in=Math.max(snapF(U.t),finiteDur(L)!=null?L.start:0)}else{if(U.t>L.in)L.out=Math.min(snapF(U.t)+f,finiteDur(L)!=null?L.start+finiteDur(L):1e9)}}else{const dt=k==='['?snapF(U.t)-L.in:snapF(U.t)-L.out;shiftLayer(L,dt)}});renderTL();renderSide();reqDraw();e.preventDefault();break}
+  case '[':case ']':{if(!sel.length)break;commit();sel.forEach(L=>{if(L.lock)return;if(e.altKey){if(k==='['){if(U.t<L.out)L.in=Math.max(snapF(U.t),finiteDur(L)!=null?L.start:0)}else{if(U.t>L.in)L.out=Math.min(snapF(U.t)+f,finiteDur(L)!=null?L.start+finiteDur(L):1e9)}}else{const dt=Math.max(k==='['?snapF(U.t)-L.in:snapF(U.t)-L.out,-L.in);shiftLayer(L,dt)}});renderTL();renderSide();reqDraw();e.preventDefault();break}
   case 'delete':case 'backspace':{e.preventDefault();
    if(U.selKeys.size){commit();c.layers.forEach(L=>Object.keys(L.k).forEach(p=>{L.k[p]=L.k[p].filter(x=>!U.selKeys.has(x.id));if(!L.k[p].length)delete L.k[p]}));U.selKeys.clear()}
    else if(U.selCut&&U.tab==='ac'&&c.cuts.some(x=>x.id===U.selCut)){commit();c.cuts=c.cuts.filter(x=>x.id!==U.selCut);U.selCut=null}
@@ -1130,6 +1161,16 @@ $('#file').onchange=async e=>{const ids=await importFiles([...e.target.files]);e
 function openComp(id){stop();S.cur=id;U.sel.clear();U.t=Math.min(U.t,comp().dur);refresh();fitTL()}
 $('#projList').addEventListener('click',e=>{const c=e.target.closest('[data-comp]');if(c){if(c.dataset.comp!==S.cur)openComp(c.dataset.comp);return}const m=e.target.closest('[data-mid]');if(m){U.selMedia=m.dataset.mid;renderProject()}});
 $('#projList').addEventListener('dblclick',e=>{const c=e.target.closest('[data-comp]');if(c){compDialog(comp(),false);return}const m=e.target.closest('[data-mid]');if(m)addMediaLayer(m.dataset.mid)});
+$('#bFolder').onclick=()=>{commit();const f=newFolder();refresh();toast(`„${f.name}“ angelegt – Clips aus der Timeline hierher ziehen`)};
+$('#sideBody').addEventListener('dragstart',e=>{const c=e.target.closest('.cut[data-c]');if(c){e.dataTransfer.setData('text/x-cut',c.dataset.c);e.dataTransfer.effectAllowed='copy'}});
+const projList=$('#projList');
+projList.addEventListener('dragover',e=>{const it=e.target.closest('[data-comp]');$$('#projList .drop').forEach(x=>x!==it&&x.classList.remove('drop'));
+ const ty=e.dataTransfer.types;if(it&&it.dataset.comp!==S.cur&&(ty.includes('text/x-layer')||ty.includes('text/x-cut'))){e.preventDefault();it.classList.add('drop')}});
+projList.addEventListener('dragleave',e=>{if(!projList.contains(e.relatedTarget))$$('#projList .drop').forEach(x=>x.classList.remove('drop'))});
+projList.addEventListener('drop',e=>{const it=e.target.closest('[data-comp]');$$('#projList .drop').forEach(x=>x.classList.remove('drop'));if(!it)return;
+ const lid=e.dataTransfer.getData('text/x-layer'),cid=e.dataTransfer.getData('text/x-cut');if(!lid&&!cid)return;
+ e.preventDefault();e.stopPropagation();dragLayer=null;commit();
+ if(lid){const ids=U.sel.has(lid)?[...U.sel]:[lid];moveLayersTo(ids,it.dataset.comp,e.altKey)}else cutTo(cid,it.dataset.comp)});
 $('#projList').addEventListener('dragstart',e=>{const m=e.target.closest('[data-mid]');if(m)e.dataTransfer.setData('text/x-media',m.dataset.mid)});
 document.addEventListener('dragover',e=>{if(!dragLayer)e.preventDefault()});
 document.addEventListener('drop',async e=>{

@@ -3,7 +3,7 @@ name: Mac-App bauen
 on:
   push:
     branches: [main]
-    paths: ['index.html', 'main.js', 'preload.js', 'package.json', 'build/**', '.github/workflows/release.yml']
+    paths: ['main.js', 'preload.js', 'package.json', 'build/**', '.github/workflows/release.yml']
   workflow_dispatch:
 
 permissions:
