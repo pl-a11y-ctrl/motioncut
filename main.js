@@ -75,7 +75,7 @@ function createWindow() {
     width: 1500, height: 950, minWidth: 1000, minHeight: 640,
     titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 15 },
     backgroundColor: '#121316', title: 'MotionCut',
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false, webSecurity: false },
   });
   win.loadFile(uiPath());
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -119,6 +119,7 @@ ipcMain.handle('mc-fs', async (_e, op, p, a, b) => {
       case 'mkdir': return await fsp.mkdir(f, a);
       case 'rm': return await fsp.rm(f, a);
       case 'rename': return await fsp.rename(f, expand(a));
+      case 'copyFile': return await fsp.copyFile(path.isAbsolute(p) ? p : f, expand(a));
       default: throw new Error('EINVAL: ' + op);
     }
   } catch (e) {
@@ -128,6 +129,7 @@ ipcMain.handle('mc-fs', async (_e, op, p, a, b) => {
 
 app.setName('MotionCut');
 ipcMain.handle('mc-app-version', () => app.getVersion());
+ipcMain.handle('mc-file-url', (_e, p) => require('url').pathToFileURL(expand(p)).href);
 ipcMain.handle('mc-reload', () => win && win.loadFile(uiPath()));
 app.whenReady().then(async () => {
   buildMenu([]);

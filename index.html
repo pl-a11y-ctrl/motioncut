@@ -631,7 +631,9 @@ function renderProject(){
 function addMediaLayer(mid,t){
  const m=media(mid);if(!m)return;commit();const L=mkLayer('media',{mid,start:snapF(t??U.t)});
  if(m.kind==='image'||m.kind==='gen'||m.kind==='video')L.ac=false;
- comp().layers.unshift(L);U.sel=new Set([L.id]);refresh();toast(`„${m.name}“ eingefügt`);
+ const c=comp();c.layers.unshift(L);U.sel=new Set([L.id]);
+ let ext=false;if(L.out>c.dur+1e-6){c.dur=Math.ceil(L.out);if(c.wa&&c.wa[1]>=c.dur-1)c.wa=null;ext=true}
+ refresh();if(ext)fitTL();toast(`„${m.name}“ eingefügt${ext?` · Komposition auf ${tc(c.dur)} verlängert`:''}`);
 }
 async function importFiles(files){
  const ids=[];
@@ -676,7 +678,7 @@ function updVals(){
 }
 const X=t=>(t-U.v0)*U.pps, T=x=>U.v0+x/U.pps;
 function canvasFit(cn,ctx,h){const d=devicePixelRatio||1,w=cn.clientWidth;if(cn.width!==Math.round(w*d)||cn.height!==Math.round(h*d)){cn.width=Math.round(w*d);cn.height=Math.round(h*d)}ctx.setTransform(d,0,0,d,0,0);return w}
-function tickStep(){const f=fps();const c=[1/f,2/f,5/f,10/f,.5,1,2,5,10,15,30,60,120,300,600];return c.find(s=>s*U.pps>=80)||600}
+function tickStep(){const f=fps();const c=[1/f,2/f,5/f,10/f,.5,1,2,5,10,15,30,60,120,300,600,900,1800,3600,7200,14400,28800];return c.find(s=>s*U.pps>=80)||28800}
 function drawRuler(){
  const c=comp(),W=canvasFit(ruler,rx,30),st=tickStep();
  rx.fillStyle='#1b1d21';rx.fillRect(0,0,W,30);
@@ -686,7 +688,7 @@ function drawRuler(){
  rx.strokeStyle='#4a4f57';rx.fillStyle='#959ca7';rx.font='500 11px "IBM Plex Mono"';rx.textBaseline='top';rx.beginPath();
  const t0=Math.floor(U.v0/st)*st,sub=st/5;
  for(let t=t0;X(t)<W;t+=st){const x=Math.round(X(t))+.5;rx.moveTo(x,0);rx.lineTo(x,14);
-  const lab=st>=1?`${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`:`${Math.floor(t)}s ${String(Math.round((t%1)*fps())).padStart(2,'0')}f`;rx.fillText(lab,x+3,2);
+  const p2=n=>String(Math.floor(n)).padStart(2,'0');const lab=st>=1?(t>=3600||comp().dur>=3600?`${Math.floor(t/3600)}:${p2(t/60%60)}:${p2(t%60)}`:`${Math.floor(t/60)}:${p2(t%60)}`):`${Math.floor(t)}s ${String(Math.round((t%1)*fps())).padStart(2,'0')}f`;rx.fillText(lab,x+3,2);
   if(sub*U.pps>6)for(let j=1;j<5;j++){const xs=Math.round(X(t+j*sub))+.5;rx.moveTo(xs,9);rx.lineTo(xs,14)}}
  rx.stroke();
  const end=X(c.dur);if(end<W){rx.fillStyle='#0009';rx.fillRect(end,0,W-end,30)}
@@ -736,9 +738,10 @@ function drawTracks(){
  const end=X(c.dur);if(end<W){tx.fillStyle='#000a';tx.fillRect(end,0,W-end,H)}
  const px=Math.round(X(U.t))+.5;tx.strokeStyle='#ff6a3d';tx.lineWidth=1;tx.beginPath();tx.moveTo(px,0);tx.lineTo(px,H);tx.stroke();
 }
-function setZoomSlider(){$('#zoom').value=Math.round(Math.log(U.pps/2)/Math.log(400/2)*1000)}
-function zoomTo(pps,anchorX){const ta=T(anchorX);U.pps=clamp(pps,2,400);U.v0=Math.max(0,ta-anchorX/U.pps);setZoomSlider();drawRuler();drawTracks()}
-function fitTL(){const c=comp(),W=tracks.clientWidth||600;U.pps=clamp((W-20)/c.dur,2,400);U.v0=0;setZoomSlider();drawRuler();drawTracks()}
+const PPS_MIN=0.005,PPS_MAX=400;
+function setZoomSlider(){$('#zoom').value=Math.round(Math.log(U.pps/PPS_MIN)/Math.log(PPS_MAX/PPS_MIN)*1000)}
+function zoomTo(pps,anchorX){const ta=T(anchorX);U.pps=clamp(pps,PPS_MIN,PPS_MAX);U.v0=Math.max(0,ta-anchorX/U.pps);setZoomSlider();drawRuler();drawTracks()}
+function fitTL(){const c=comp(),W=tracks.clientWidth||600;U.pps=clamp((W-20)/c.dur,PPS_MIN,PPS_MAX);U.v0=0;setZoomSlider();drawRuler();drawTracks()}
 
 /* timeline mouse */
 let DR=null;
@@ -995,6 +998,7 @@ async function copyText(s,what){
  catch(e){dialog(`<h2>${what} kopieren</h2><textarea rows="12" id="cpy" readonly>${esc(s)}</textarea>`,[{t:'Schließen'}]);setTimeout(()=>$('#cpy').select(),40)}
 }
 async function saveFile(name,data){if(!DL)return toast('Speichern ist in dieser Ansicht nicht verfügbar');try{await DL.save({filename:name,data});toast('Gespeichert')}catch(e){if(e&&e.code==='declined')return;toast('Speichern nicht möglich'+(e&&e.code?` (${e.code})`:''))}}
+function parseDur(v){v=String(v).trim().replace(',','.');if(!v.includes(':'))return parseFloat(v);const p=v.split(':').map(Number);if(p.some(isNaN))return NaN;return p.reduce((a,x)=>a*60+x,0)}
 function compDialog(c,isNew){
  const presets=[[1920,1080,'Full HD 1920×1080'],[1080,1920,'Hochformat 1080×1920'],[1080,1080,'Quadrat 1080×1080'],[3840,2160,'4K 3840×2160'],[1280,720,'HD 1280×720']];
  dialog(`<h2>${isNew?'Neue Komposition':'Kompositionseinstellungen'}</h2>
@@ -1002,10 +1006,10 @@ function compDialog(c,isNew){
  <div class="f"><span>Vorgabe</span><select id="dP"><option value="">Benutzerdefiniert</option>${presets.map(([w,h,n])=>`<option value="${w}x${h}"${c.w===w&&c.h===h?' selected':''}>${n}</option>`).join('')}</select></div>
  <div class="f"><span>Größe</span><span class="in"><input id="dW" type="number" value="${c.w}"> × <input id="dH" type="number" value="${c.h}"> px</span></div>
  <div class="f"><span>Framerate</span><select id="dF">${[24,25,30,50,60].map(f=>`<option${f===c.fps?' selected':''}>${f}</option>`).join('')}</select></div>
- <div class="f"><span>Dauer</span><span class="in"><input id="dD" type="number" step="1" value="${r2(c.dur)}"> s</span></div>
+ <div class="f"><span>Dauer</span><span class="in"><input id="dD" style="width:120px" value="${tc(c.dur,c.fps).slice(0,8)}" title="hh:mm:ss, mm:ss oder Sekunden"> <small class="hint">hh:mm:ss</small></span></div>
  <div class="f"><span>Hintergrund</span><input id="dB" type="color" value="${c.bg}"></div>`,
  [{t:'Abbrechen'},{t:isNew?'Erstellen':'Übernehmen',pri:1,fn:()=>{
-  const v={name:$('#dN').value||'Komp',w:Math.max(16,+$('#dW').value|0),h:Math.max(16,+$('#dH').value|0),fps:+$('#dF').value,dur:Math.max(1,+$('#dD').value||10),bg:$('#dB').value};
+  const v={name:$('#dN').value||'Komp',w:Math.max(16,+$('#dW').value|0),h:Math.max(16,+$('#dH').value|0),fps:+$('#dF').value,dur:Math.max(1,parseDur($('#dD').value)||10),bg:$('#dB').value};
   commit();if(isNew){const nc={id:uid(),layers:[],cuts:[],cutN:0,wa:null,...v};S.comps.push(nc);S.cur=nc.id;U.t=0;U.sel.clear()}else{Object.assign(c,v);if(c.wa)c.wa=[Math.min(c.wa[0],c.dur),Math.min(c.wa[1],c.dur)];U.t=Math.min(U.t,c.dur)}
   refresh();fitTL()}}]);
  $('#dP').onchange=e=>{if(!e.target.value)return;const[w,h]=e.target.value.split('x');$('#dW').value=w;$('#dH').value=h};
@@ -1108,7 +1112,7 @@ function act(n,fn){const now=performance.now();if(now-(lastAct[n]||0)<150)return
 function dupSel(){const c=comp();if(!U.sel.size)return;commit();const ns=new Set();c.layers.filter(L=>U.sel.has(L.id)).forEach(L=>{const R=cloneLayer(L);R.name+=' Kopie';c.layers.splice(c.layers.indexOf(L),0,R);ns.add(R.id)});U.sel=ns;refresh()}
 function selAll(){U.sel=new Set(comp().layers.map(L=>L.id));renderTL();renderSide();reqDraw()}
 $('#bUndo').onclick=undo;$('#bRedo').onclick=redo;$('#bKeys').onclick=keysDialog;$('#bRender').onclick=renderDialog;
-$('#bNewComp').onclick=()=>{const c=comp();compDialog({name:'Komp '+(S.comps.length+1),w:c.w,h:c.h,fps:c.fps,dur:30,bg:'#101114'},true)};
+$('#bNewComp').onclick=()=>{const c=comp();compDialog({name:'Komp '+(S.comps.length+1),w:c.w,h:c.h,fps:c.fps,dur:Math.max(300,c.dur),bg:'#101114'},true)};
 $('#bCompSet').onclick=()=>compDialog(comp(),false);
 $('#bText').onclick=()=>{commit();const L=mkLayer('text',{name:'Text',text:{str:'Neuer Text',size:140,color:'#ffffff',font:'Archivo Black',weight:400}});comp().layers.unshift(L);U.sel=new Set([L.id]);U.tab='layer';refresh();setTimeout(()=>$('#sideBody textarea')?.select(),30)};
 $('#bSolid').onclick=()=>{const c=comp();commit();const L=mkLayer('solid',{name:'Farbfläche',solid:{color:'#ff6a3d',w:c.w,h:c.h}});c.layers.push(L);U.sel=new Set([L.id]);U.tab='layer';refresh()};
@@ -1119,7 +1123,7 @@ $('#bWA').onclick=()=>{commit();comp().wa=null;reqDraw()};
 $('#bSnap').onclick=e=>{U.snap=!U.snap;e.currentTarget.classList.toggle('on',U.snap)};
 $('#bFit').onclick=fitTL;
 $('#bFull').onclick=()=>setMax(!U.max);
-$('#zoom').oninput=e=>zoomTo(2*Math.pow(200,e.target.value/1000),X(U.t));
+$('#zoom').oninput=e=>zoomTo(PPS_MIN*Math.pow(PPS_MAX/PPS_MIN,e.target.value/1000),X(U.t));
 $('#resSel').onchange=e=>{U.res=+e.target.value;sizeViewer();reqDraw()};
 $('#compSel').onchange=e=>openComp(e.target.value);
 $('#file').onchange=async e=>{const ids=await importFiles([...e.target.files]);e.target.value='';if(ids.length===1&&!comp().layers.some(L=>L.mid===ids[0]))addMediaLayer(ids[0])};
@@ -1280,7 +1284,9 @@ if(desktop&&desktop.window&&desktop.Menu){
   const S=mc.getS(),m=S.media.find(x=>x.id===id),f=mc.FILES.get(id);if(!m||!f||m.file)return;
   const ext=(f.name.match(/\.[a-z0-9]{1,5}$/i)||[''])[0].toLowerCase();
   const name=id+ext;busy++;status(`Speichere „${m.name}“…`,1);
-  try{await writeBlob(MED+'/'+name,f);m.file=name;mc.toast(`„${m.name}“ in Filme/MotionCut gespeichert`)}
+  try{const src=window.mcNative&&window.mcNative.pathFor&&window.mcNative.pathFor(f);
+   if(src)await window.mcNative.fs('copyFile',src,MED+'/'+name);else await writeBlob(MED+'/'+name,f);
+   m.file=name;mc.toast(`„${m.name}“ in Filme/MotionCut gespeichert`)}
   catch(e){mc.toast(`„${m.name}“ konnte nicht gespeichert werden: ${e.message||e}`)}
   finally{busy--;}
   await saveProject(true);
@@ -1291,7 +1297,9 @@ if(desktop&&desktop.window&&desktop.Menu){
   for(const m of d.S.media){
    if(m.kind==='gen')continue;i++;status(`Lade Medien ${i}/${ms.length}…`,1);
    if(m.dur===null)m.dur=Infinity;
-   try{if(!m.file)throw 0;const blob=await readBlob(MED+'/'+m.file,m.type||'');m.url=URL.createObjectURL(blob);
+   try{if(!m.file)throw 0;
+    if(window.mcNative&&window.mcNative.fileUrl&&await fs.exists(MED+'/'+m.file)){m.url=await window.mcNative.fileUrl(MED+'/'+m.file)}
+    else{const blob=await readBlob(MED+'/'+m.file,m.type||'');m.url=URL.createObjectURL(blob)}
     if(m.kind==='image'){const im=new Image();im.src=m.url;await im.decode();mc.IMGS.set(m.id,im)}}
    catch(e){m.missing=true;miss++}
   }

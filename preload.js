@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 const unwrap = (p) => p.catch((e) => { throw new Error(String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')); });
 
@@ -13,5 +13,7 @@ contextBridge.exposeInMainWorld('mcNative', {
   onMenu: (cb) => ipcRenderer.on('mc-menu', (_e, id) => cb(id)),
   onUpdate: (cb) => ipcRenderer.on('mc-update', (_e, info) => cb(info)),
   appVersion: () => ipcRenderer.invoke('mc-app-version'),
+  fileUrl: (p) => ipcRenderer.invoke('mc-file-url', p),
+  pathFor: (file) => { try { return webUtils.getPathForFile(file) || null; } catch { return null; } },
   reload: () => ipcRenderer.invoke('mc-reload'),
 });
