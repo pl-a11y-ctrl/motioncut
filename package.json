@@ -1,7 +1,7 @@
 {
   "name": "motioncut",
   "productName": "MotionCut",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Compositing- und Schnitteditor mit Auto-Schnitt per Hotkey",
   "main": "main.js",
   "license": "MIT",
@@ -16,15 +16,27 @@
   "build": {
     "appId": "de.motioncut.app",
     "productName": "MotionCut",
-    "files": ["index.html", "main.js", "preload.js"],
-    "directories": { "buildResources": "build", "output": "dist" },
+    "files": [
+      "index.html",
+      "main.js",
+      "preload.js"
+    ],
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
     "mac": {
       "category": "public.app-category.video",
       "icon": "build/icon.png",
       "identity": null,
-      "target": ["dmg"],
+      "target": [
+        "dmg"
+      ],
       "artifactName": "MotionCut-${version}-${arch}.${ext}"
     },
-    "dmg": { "title": "MotionCut ${version}" }
+    "dmg": {
+      "title": "MotionCut ${version}"
+    },
+    "afterPack": "build/adhoc-sign.js"
   }
 }

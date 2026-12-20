@@ -33,8 +33,9 @@ Keyframes mit Easy Ease, Effekte, Mischmodi, Rückgängig/Wiederholen und Render
 - `MotionCut-…-arm64.dmg` für Apple-Silicon-Macs (M1–M4)
 - `MotionCut-…-x64.dmg` für Intel-Macs
 
-DMG öffnen, MotionCut in den Ordner „Programme“ ziehen. Die App ist nicht von Apple signiert:
-beim ersten Start Rechtsklick auf MotionCut → **Öffnen**. Meldet macOS „beschädigt“, im Terminal ausführen:
+DMG öffnen, MotionCut in den Ordner „Programme“ ziehen. Die App ist nicht von Apple notarisiert, deshalb
+blockiert macOS sie beim ersten Start einmal: **Systemeinstellungen → Datenschutz & Sicherheit** → ganz unten
+**Dennoch öffnen**. Meldet macOS „beschädigt“, im Terminal ausführen:
 
 ```bash
 xattr -cr /Applications/MotionCut.app

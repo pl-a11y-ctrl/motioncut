@@ -39,5 +39,6 @@ jobs:
           body: |
             **Download:** `MotionCut-…-arm64.dmg` für Apple-Silicon-Macs (M1–M4), `MotionCut-…-x64.dmg` für Intel-Macs.
 
-            Die App ist nicht von Apple signiert. Beim ersten Start: Rechtsklick auf MotionCut → **Öffnen**.
-            Meldet macOS „beschädigt“, im Terminal ausführen: `xattr -cr /Applications/MotionCut.app`
+            Die App ist nicht von Apple notarisiert. Beim ersten Start blockiert macOS sie einmal:
+            Systemeinstellungen → Datenschutz & Sicherheit → ganz unten **Dennoch öffnen**.
+            Falls macOS doch „beschädigt“ meldet, im Terminal ausführen: `xattr -cr /Applications/MotionCut.app`
