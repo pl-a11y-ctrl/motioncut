@@ -1400,15 +1400,14 @@ function usesOf(mid){let n=0;const cs=new Set();S.comps.forEach(c=>c.layers.forE
 function projMenu(btn){
  const kind=btn.dataset.pm,id=btn.dataset.id,isC=kind==='comp',o=isC?S.comps.find(c=>c.id===id):media(id);if(!o)return;
  const what=isC?(o.folder?'Ordner':'Komposition'):'Footage';
- const mains=S.comps.filter(c=>!c.folder).length,lastMain=isC&&!o.folder&&mains<=1;
  let note='';
- if(isC)note=o.layers.length?`${o.layers.length} Clip${o.layers.length===1?'':'s'} darin werden mitgelöscht.`:'';
+ if(isC){note=o.layers.length?`${o.layers.length} Clip${o.layers.length===1?'':'s'} darin werden mitgelöscht.`:'';const kept=S.comps.filter(c=>c!==o&&c.layers.length).length;if(kept)note+=(note?' ':'')+'Clips, die in Ordner oder andere Kompositionen verschoben oder kopiert wurden, bleiben erhalten.'}
  else{const u=usesOf(id);note=u.n?`Wird in ${u.n} Ebene${u.n===1?'':'n'} (${u.comps} Komposition${u.comps===1?'':'en'}) verwendet – diese werden mitgelöscht.`:'Wird in keiner Komposition verwendet.'}
  ctx.innerHTML=`<h4>${esc(o.name)}</h4>
   <div class="rn"><input id="pmName" value="${esc(o.name)}" aria-label="Name"><button data-pmx="ren">Umbenennen</button></div>
   ${isC&&o.id!==S.cur?`<button class="it2" data-pmx="open">${o.folder?'Ordner':'Komposition'} öffnen</button>`:''}
   ${isC?`<button class="it2" data-pmx="dup">Duplizieren</button>`:`<button class="it2" data-pmx="add">In die Timeline einfügen</button>`}
-  <hr>${lastMain?'<div class="note">Die letzte Komposition kann nicht gelöscht werden.</div>':`<button class="it2 danger" data-pmx="del">${what} löschen…</button>${note?`<div class="note">${note}</div>`:''}`}`;
+  <hr><button class="it2 danger" data-pmx="del">${what} löschen…</button>${note?`<div class="note">${note}</div>`:''}`;
  CTX={pm:true,kind,id};ctx.hidden=false;btn.classList.add('open');
  const r=btn.getBoundingClientRect(),w=ctx.offsetWidth,h=ctx.offsetHeight;
  ctx.style.left=Math.max(6,Math.min(r.right-w,innerWidth-w-6))+'px';ctx.style.top=Math.max(6,Math.min(r.bottom+4,innerHeight-h-6))+'px';
@@ -1417,9 +1416,9 @@ function projMenu(btn){
 }
 function delComp(id){
  const c=S.comps.find(x=>x.id===id);if(!c)return;
- if(!c.folder&&S.comps.filter(x=>!x.folder).length<=1)return toast('Die letzte Komposition kann nicht gelöscht werden');
  commit();stop();S.comps=S.comps.filter(x=>x!==c);
- if(S.cur===id){S.cur=(S.comps.find(x=>!x.folder)||S.comps[0]).id;U.sel.clear();U.t=Math.min(U.t,comp().dur)}
+ if(!S.comps.length)S.comps.push({id:uid(),name:'Komposition 1',w:c.w,h:c.h,fps:c.fps,dur:60,bg:c.bg,layers:[],cuts:[],cutN:0,wa:null,tracks:[]});
+ if(S.cur===id){S.cur=(S.comps.find(x=>!x.folder)||S.comps[0]).id;U.sel.clear();U.selCuts.clear();U.selCut=null;U.t=Math.min(U.t,comp().dur)}
  refresh();fitTL();toast(`${c.folder?'Ordner':'Komposition'} „${c.name}“ gelöscht · Strg/Cmd+Z macht es rückgängig`);
 }
 function delMedia(id){
