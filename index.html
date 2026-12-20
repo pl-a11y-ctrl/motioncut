@@ -38,6 +38,15 @@ h2{font-size:13px;font-weight:600;margin:0;color:var(--dim)}
 #saveState{background:transparent;border-color:transparent;color:var(--dim)}
 #saveState.busy{color:#ffd166}
 #bStore{border-color:var(--ac);color:var(--ac)}
+.pjBtns{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.pjl{max-height:280px;overflow:auto;border:1px solid var(--ln);border-radius:6px}
+.pjr{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--ln)}
+.pjr:last-child{border-bottom:0}
+.pjr b{flex:1;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pjr small{color:var(--dim);white-space:nowrap}
+.pjr.cur{background:#ff6a3d14}.pjr.cur b{color:var(--ac)}
+.pjr button{padding:3px 8px}
+button.danger{border-color:#e5484d;color:#e5484d}
 html.app #top{padding-left:84px;app-region:drag;-webkit-app-region:drag}
 html.app #top>*{app-region:no-drag;-webkit-app-region:no-drag}
 html.app #top .sp{app-region:drag;-webkit-app-region:drag}
@@ -217,7 +226,8 @@ body.maxview #stage{background:#000}
   <button id="bRedo" title="Wiederholen (Strg+Umschalt+Z)">Wiederholen</button>
   <span class="sp"></span>
   <button id="bStore" hidden title="Videos und Projekt dauerhaft im Ordner Filme/MotionCut speichern">Speichern auf dem Mac aktivieren</button>
-  <button id="saveState" class="ghost" hidden title="Projektordner im Finder öffnen"></button>
+  <button id="bProj" title="Projekte öffnen, speichern unter, als Datei herunterladen (Strg/Cmd+O)">Projekte</button>
+  <button id="saveState" class="ghost" hidden title="Projekte"></button>
   <button id="bUpd" class="pri" hidden></button>
   <button id="bInstall" hidden>Als Mac-App installieren</button>
   <button id="bKeys">Tastenkürzel</button>
@@ -753,7 +763,12 @@ async function importFiles(files){
  for(const f of files){
   const kind=f.type.startsWith('video')?'video':f.type.startsWith('image')?'image':f.type.startsWith('audio')?'audio':null;
   if(!kind){toast(`${f.name}: Format nicht unterstützt`);continue}
-  const url=URL.createObjectURL(f);const m={id:uid(),kind,name:f.name,url,dur:Infinity,w:0,h:0};
+  const url=URL.createObjectURL(f);
+  const old=S.media.find(x=>x.missing&&x.kind===kind&&x.name===f.name);
+  if(old){old.url=url;old.missing=false;delete old.file;delete old.idb;FILES.set(old.id,f);EL.delete(old.id);
+   if(kind==='image'){const im=new Image();im.src=url;im.onload=reqDraw;IMGS.set(old.id,im)}
+   toast(`„${f.name}“ wieder verknüpft`);window.__mcStore?.saveMedia(old.id);ids.push(old.id);refresh();continue}
+  const m={id:uid(),kind,name:f.name,url,dur:Infinity,w:0,h:0};
   try{
    if(kind==='image'){const im=new Image();im.src=url;await im.decode();m.w=im.naturalWidth;m.h=im.naturalHeight;IMGS.set(m.id,im);im.onload=reqDraw}
    else{const e=document.createElement(kind);e.preload='metadata';e.src=url;await new Promise((res,rej)=>{e.onloadedmetadata=res;e.onerror=rej;setTimeout(res,8000)});m.dur=isFinite(e.duration)?e.duration:60;m.w=e.videoWidth||0;m.h=e.videoHeight||0}
@@ -1419,7 +1434,7 @@ function start(d){
 window.__mc={act,undo,redo,splitSel,dupSel,selAll,fitTL,toggle,
  importDlg:()=>$('#file').click(),newComp:()=>$('#bNewComp').click(),compSet:()=>compDialog(comp(),false),render:renderDialog,keys:keysDialog,text:()=>$('#bText').click(),solid:()=>$('#bSolid').click(),
  maxView:()=>setMax(!U.max),zoomIn:()=>zoomTo(U.pps*1.4,X(U.t)),zoomOut:()=>zoomTo(U.pps/1.4,X(U.t)),
- getS:()=>S,FILES,IMGS,toast,dialog,
+ getS:()=>S,FILES,IMGS,toast,dialog,closeDlg,saveFile,hasDL:()=>!!DL,freshS:()=>{freshState();const f=S;return f},
  setS:(s,keepView)=>{U.external=true;stop();S=s;U.sel=new Set();U.selKeys.clear();U.selCuts.clear();U.selCut=null;U.t=clamp(U.t,0,comp().dur);EL.forEach(e=>{e.pause();e.removeAttribute('src')});EL.clear();refresh();fitTL()},
  rerender:()=>{renderProject();reqDraw()}};
 const H=window.claude&&window.claude.hot;
@@ -1456,6 +1471,184 @@ function nativeDesktop(n){
   childProcess:{exec:c=>n.exec(c)},
   shell:{openPath:p=>n.openPath(p),showItemInFolder:p=>n.showItem(p)}};
 }
+/* ================= Projekte: automatisch speichern, öffnen, speichern unter ================= */
+const PEXT='.motioncut.json';
+const safeName=n=>String(n||'').replace(/[\/\\:*?"<>|]+/g,'_').replace(/^[.\s]+/,'').trim().slice(0,80)||'Projekt';
+const stEl=$('saveState');
+let MG=null,FSB=null;
+const status=(t,b)=>{stEl.hidden=false;stEl.textContent=(MG&&MG.cur?MG.cur+' · ':'')+t;stEl.classList.toggle('busy',!!b)};
+const extOf=n=>(String(n||'').match(/\.[a-z0-9]{1,5}$/i)||[''])[0].toLowerCase();
+function fsBackend(desktop){
+ const fs=desktop.fs,ROOT='~/Movies/MotionCut',MED=ROOT+'/Medien',EXP=ROOT+'/Exporte',PD=ROOT+'/Projekte',OLD=ROOT+'/Projekt.motioncut.json',LAST=ROOT+'/zuletzt.json';
+ const CH=16*1024*1024;let home='';
+ const q=x=>"'"+String(x).replace(/'/g,"'\\''")+"'";
+ const abs=p=>p.replace(/^~/,home);
+ const path=n=>PD+'/'+safeName(n)+PEXT;
+ async function writeBlob(p,blob){for(let i=0;i===0||i<blob.size;i+=CH){const u=new Uint8Array(await blob.slice(i,i+CH).arrayBuffer());if(i===0)await fs.writeFile(p,u);else await fs.appendFile(p,u);if(!blob.size)break}}
+ async function readBlob(p,type){
+  try{return new Blob([await fs.readFile(p)],{type})}
+  catch(e){
+   if(!/^EFBIG/.test(e.message||''))throw e;
+   const tmp=(await desktop.os.tmpdir())+'/motioncut-'+Date.now();await fs.mkdir(tmp,{recursive:true});
+   try{const r=await desktop.childProcess.exec(`split -b 16m ${q(abs(p))} ${q(tmp+'/c_')}`);if(r.code)throw new Error('split fehlgeschlagen');
+    const names=(await fs.readdir(tmp)).map(d=>d.name).sort();const parts=[];for(const n of names)parts.push(await fs.readFile(tmp+'/'+n));
+    return new Blob(parts,{type})}
+   finally{fs.rm(tmp,{recursive:true,force:true}).catch(()=>{})}
+  }
+ }
+ return {kind:'fs',where:'im Ordner Filme/MotionCut/Projekte',mediaMsg:'in Filme/MotionCut gespeichert',
+  async init(){home=await desktop.os.homedir();for(const d of [MED,EXP,PD])await fs.mkdir(d,{recursive:true});
+   if(await fs.exists(OLD)){const t=PD+'/Projekt'+PEXT;if(!await fs.exists(t))await fs.rename(OLD,t)}},
+  async list(){const out=[];for(const d of await fs.readdir(PD)){if(!d.name.endsWith(PEXT))continue;let saved=0;try{saved=JSON.parse(await fs.readFile(PD+'/'+d.name,'utf8')).saved||0}catch(e){}out.push({name:d.name.slice(0,-PEXT.length),saved})}return out},
+  read:n=>fs.readFile(path(n),'utf8'),
+  async write(n,j){const p=path(n);await fs.writeFile(p+'.tmp',j,'utf8');await fs.rename(p+'.tmp',p)},
+  writeSync(n,j){try{fs.writeFile(path(n),j,'utf8')}catch(e){}},
+  remove:n=>fs.rm(path(n),{force:true}),
+  rename:(a,b)=>fs.rename(path(a),path(b)),
+  async getLast(){try{return JSON.parse(await fs.readFile(LAST,'utf8')).name}catch(e){return null}},
+  setLast:n=>fs.writeFile(LAST,JSON.stringify({name:n}),'utf8'),
+  has:m=>!!m.file,
+  async putMedia(m,f){const name=m.id+(extOf(f.name)||extOf(m.name));
+   const src=window.mcNative&&window.mcNative.pathFor&&f instanceof File&&window.mcNative.pathFor(f);
+   if(src)await window.mcNative.fs('copyFile',src,MED+'/'+name);else await writeBlob(MED+'/'+name,f);m.file=name},
+  async mediaUrl(m){if(!m.file)return null;const p=MED+'/'+m.file;
+   if(window.mcNative&&window.mcNative.fileUrl&&await fs.exists(p))return {url:await window.mcNative.fileUrl(p)};
+   const blob=await readBlob(p,m.type||'');return {url:URL.createObjectURL(blob),blob}},
+  reveal:()=>desktop.shell.openPath(abs(ROOT)).catch(()=>{}),
+  async saveExport(blob,name){
+   let p=EXP+'/'+safeName(name),n=1;const base=p.replace(/(\.[^.]+)$/,'');const ext=(p.match(/\.[^.]+$/)||[''])[0];
+   while(await fs.exists(p))p=`${base} ${++n}${ext}`;
+   status('Speichere Export…',1);
+   try{await writeBlob(p,blob);status('Gespeichert');desktop.shell.showItemInFolder(abs(p)).catch(()=>{});mc.toast('Export gespeichert: '+p.replace(ROOT,'Filme/MotionCut'))}
+   catch(e){status('Gespeichert');mc.toast('Export konnte nicht gespeichert werden: '+(e.message||e))}
+  }};
+}
+async function idbBackend(){
+ if(!window.indexedDB)throw new Error('IndexedDB fehlt');
+ const db=await new Promise((res,rej)=>{const r=indexedDB.open('motioncut',1);
+  r.onupgradeneeded=()=>{const d=r.result;['projects','media','meta'].forEach(n=>{if(!d.objectStoreNames.contains(n))d.createObjectStore(n)})};
+  r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);r.onblocked=()=>rej(new Error('blockiert'));setTimeout(()=>rej(new Error('Zeitüberschreitung')),4000)});
+ const run=(st,mode,fn)=>new Promise((res,rej)=>{const t=db.transaction(st,mode),s=t.objectStore(st);let out;const r=fn(s);if(r)r.onsuccess=()=>out=r.result;t.oncomplete=()=>res(out);t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error||new Error('abgebrochen'))});
+ await run('meta','readonly',s=>s.get('last'));
+ try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{})}catch(e){}
+ return {kind:'idb',where:'in diesem Browser',mediaMsg:'im Browser gespeichert',
+  async init(){},
+  async list(){const ks=await run('projects','readonly',s=>s.getAllKeys()),vs=await run('projects','readonly',s=>s.getAll());return ks.map((k,i)=>({name:String(k),saved:(vs[i]&&vs[i].saved)||0}))},
+  async read(n){const v=await run('projects','readonly',s=>s.get(n));if(!v)throw new Error('Projekt nicht gefunden');return v.json},
+  write:(n,j)=>run('projects','readwrite',s=>s.put({json:j,saved:Date.now()},n)),
+  writeSync(n,j){try{run('projects','readwrite',s=>s.put({json:j,saved:Date.now()},n)).catch(()=>{})}catch(e){}},
+  remove:n=>run('projects','readwrite',s=>s.delete(n)),
+  async rename(a,b){const v=await run('projects','readonly',s=>s.get(a));await run('projects','readwrite',s=>{s.put(v,b);s.delete(a)})},
+  getLast:()=>run('meta','readonly',s=>s.get('last')),
+  setLast:n=>run('meta','readwrite',s=>s.put(n,'last')),
+  has:m=>!!m.idb,
+  async putMedia(m,f){await run('media','readwrite',s=>s.put(f,m.id));m.idb=1},
+  async mediaUrl(m){const b=await run('media','readonly',s=>s.get(m.id));return b?{url:URL.createObjectURL(b),blob:b}:null}};
+}
+function noBackend(){const P=new Map();let last=null;
+ return {kind:'none',where:'nur bis zum Schließen (Speicher hier nicht verfügbar – als Datei herunterladen)',mediaMsg:'',
+  async init(){},async list(){return [...P.entries()].map(([name,v])=>({name,saved:v.saved}))},async read(n){if(!P.has(n))throw new Error('nicht gefunden');return P.get(n).json},
+  async write(n,j){P.set(n,{json:j,saved:Date.now()})},writeSync(){},async remove(n){P.delete(n)},async rename(a,b){P.set(b,P.get(a));P.delete(a)},
+  async getLast(){return last},async setLast(n){last=n},has:()=>true,async putMedia(){},async mediaUrl(){return null}};
+}
+async function startManager(be){
+ if(MG){clearInterval(MG.iv);await MG.save(false).catch(()=>{})}
+ await be.init();
+ const M={be,cur:null,last:'',busy:0,ready:false,pend:new Set()};MG=M;
+ const body=()=>{const d=JSON.parse(JSON.stringify(mc.getS()));d.media.forEach(m=>{delete m.url;delete m.missing});return JSON.stringify(d)};
+ const wrap=b=>`{"app":"MotionCut","v":1,"saved":${Date.now()},"name":${JSON.stringify(M.cur)},"S":${b}}`;
+ M.wrap=()=>wrap(body());
+ M.save=async force=>{if(!M.ready||M.busy||!M.cur)return;const b=body();if(b===M.last&&!force)return;
+  try{await be.write(M.cur,wrap(b));M.last=b;status(be.kind==='none'?'Nicht dauerhaft gespeichert':'Gespeichert')}
+  catch(e){status('Speichern fehlgeschlagen');mc.toast('Projekt konnte nicht gespeichert werden: '+(e.message||e))}};
+ M.saveMedia=async id=>{
+  if(!M.ready){M.pend.add(id);return}
+  const m=mc.getS().media.find(x=>x.id===id),f=mc.FILES.get(id);if(!m||!f||be.has(m)||be.kind==='none')return;
+  M.busy++;status(`Speichere „${m.name}“…`,1);
+  try{await be.putMedia(m,f);mc.toast(`„${m.name}“ ${be.mediaMsg}`)}
+  catch(e){mc.toast(`„${m.name}“ konnte nicht gespeichert werden: ${e.message||e}`)}
+  finally{M.busy--}
+  await M.save(true)};
+ M.apply=async(json,name)=>{
+  const d=JSON.parse(json);if(!d||!d.S||!Array.isArray(d.S.comps))throw new Error('Keine gültige MotionCut-Projektdatei');
+  const ms=d.S.media.filter(m=>m.kind!=='gen');let i=0,miss=0;const blobs=[];
+  for(const m of d.S.media){if(m.dur===null)m.dur=Infinity;if(m.kind==='gen')continue;i++;status(`Lade Medien ${i}/${ms.length}…`,1);
+   try{const r=await be.mediaUrl(m);if(!r)throw 0;m.url=r.url;if(r.blob)blobs.push([m.id,r.blob]);
+    if(m.kind==='image'){const im=new Image();im.src=m.url;await im.decode();mc.IMGS.set(m.id,im)}}
+   catch(e){m.missing=true;miss++}}
+  mc.setS(d.S);blobs.forEach(([id,b])=>mc.FILES.set(id,b));
+  M.cur=name;M.last=body();try{await be.setLast(name)}catch(e){}
+  status('Gespeichert');return {n:ms.length,miss}};
+ M.uniq=async(n,self)=>{const ex=new Set((await be.list()).map(p=>p.name.toLowerCase()));if(self)ex.delete(self.toLowerCase());const b=safeName(n);let x=b,i=1;while(ex.has(x.toLowerCase()))x=`${b} ${++i}`;return x};
+ M.open=async name=>{if(name===M.cur)return;await M.save(false);M.ready=false;
+  try{const r=await M.apply(await be.read(name),name);mc.toast(`„${name}“ geöffnet${r.miss?` · ${r.miss} Medien fehlen – Datei erneut importieren, dann wird sie verknüpft`:''}`)}
+  catch(e){status('Gespeichert');mc.toast('Öffnen fehlgeschlagen: '+(e.message||e))}finally{M.ready=true}};
+ M.newProject=async name=>{await M.save(false);const n=await M.uniq(name||'Neues Projekt');mc.setS(mc.freshS());M.cur=n;M.last='';await M.save(true);try{await be.setLast(n)}catch(e){}mc.toast(`Neues Projekt „${n}“ angelegt`)};
+ M.saveAs=async name=>{await M.save(false);const n=await M.uniq(name||M.cur+' Kopie');M.cur=n;await M.save(true);try{await be.setLast(n)}catch(e){}mc.toast(`Gespeichert als „${n}“`)};
+ M.rename=async(a,b)=>{const n=await M.uniq(b,a);if(n===a)return a;await M.save(false);await be.rename(a,n);if(M.cur===a){M.cur=n;try{await be.setLast(n)}catch(e){}await M.save(true)}return n};
+ M.remove=async name=>{await be.remove(name);if(name===M.cur){const rest=(await be.list()).sort((a,b)=>b.saved-a.saved);M.cur=null;if(rest[0])await M.open(rest[0].name);else await M.newProject('Projekt')}};
+ M.saveNow=async()=>{await M.save(true);mc.toast(be.kind==='none'?'Speicher nicht verfügbar – „Als Datei herunterladen“ nutzen':`„${M.cur}“ gespeichert`)};
+ M.download=async()=>{const name=safeName(M.cur)+'.motioncut',json=M.wrap();
+  if(mc.saveFile&&mc.hasDL()){await mc.saveFile(name,json);return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([json],{type:'application/json'}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);mc.toast('Projektdatei heruntergeladen')};
+ M.openFile=async file=>{try{const json=await file.text();const d=JSON.parse(json);await M.save(false);M.ready=false;
+  const n=await M.uniq(d.name||file.name.replace(/\.(motioncut|json)$/ig,'').replace(/\.motioncut$/i,''));const r=await M.apply(json,n);M.ready=true;await M.save(true);
+  mc.toast(`„${n}“ geöffnet${r.miss?` · ${r.miss} Medien fehlen – Originaldateien importieren, dann werden sie verknüpft`:''}`)}
+  catch(e){M.ready=true;mc.toast('Datei konnte nicht geöffnet werden: '+(e.message||e))}};
+ // Start: zuletzt geöffnetes Projekt laden (außer es sind schon Medien geladen)
+ const S=mc.getS(),userMedia=S.media.some(m=>m.kind!=='gen'&&!m.missing);
+ const list=await be.list();let last=null;try{last=await be.getLast()}catch(e){}
+ if(!list.some(p=>p.name===last))last=(list.sort((a,b)=>b.saved-a.saved)[0]||{}).name||null;
+ if(last&&!userMedia){try{await M.apply(await be.read(last),last)}catch(e){M.cur=await M.uniq('Projekt');mc.toast('Letztes Projekt konnte nicht geladen werden: '+(e.message||e))}}
+ else M.cur=last&&be.kind!=='none'&&!userMedia?last:await M.uniq('Projekt');
+ M.ready=true;
+ for(const id of [...M.pend,...mc.getS().media.filter(m=>m.kind!=='gen'&&!be.has(m)&&mc.FILES.get(m.id)).map(m=>m.id)])await M.saveMedia(id);M.pend.clear();
+ await M.save(true);
+ M.iv=setInterval(()=>M.save(false),2000);
+ return M;
+}
+addEventListener('beforeunload',()=>{const M=MG;if(M&&M.ready&&M.cur)M.be.writeSync(M.cur,M.wrap())});
+addEventListener('visibilitychange',()=>{if(document.hidden&&MG)MG.save(false)});
+let browserStarting=null;
+function startBrowserStore(){if(MG||browserStarting)return browserStarting;browserStarting=(async()=>{let be;try{be=await idbBackend()}catch(e){be=noBackend()}try{await startManager(be)}catch(e){await startManager(noBackend())}})();return browserStarting}
+const fmtDate=t=>t?new Date(t).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';
+const pjFile=document.createElement('input');pjFile.type='file';pjFile.accept='.motioncut,.json,application/json';pjFile.hidden=true;document.body.appendChild(pjFile);
+pjFile.onchange=()=>{const f=pjFile.files[0];pjFile.value='';if(f&&MG){mc.closeDlg();MG.openFile(f)}};
+async function projectsDialog(){
+ const M=MG;if(!M){mc.toast('Projektspeicher wird noch vorbereitet…');return}
+ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+ const list=(await M.be.list()).sort((a,b)=>b.saved-a.saved);
+ mc.dialog(`<h2>Projekte</h2>
+  <p class="hint">MotionCut speichert automatisch alle 2 Sekunden – ${esc(M.be.where)}.${M.be.kind==='fs'?' Videos liegen in Filme/MotionCut/Medien.':M.be.kind==='idb'?' Importierte Videos werden mitgespeichert.':''}</p>
+  <div class="f"><span>Aktuelles Projekt</span><span class="in"><input id="pjName" value="${esc(M.cur||'')}" aria-label="Projektname" style="flex:1"><button id="pjRen">Umbenennen</button></span></div>
+  <div class="pjBtns"><button id="pjSave" class="pri">Jetzt speichern</button><button id="pjAs">Speichern unter…</button><button id="pjNew">Neues Projekt</button></div>
+  <div class="pjl">${list.map(p=>`<div class="pjr${p.name===M.cur?' cur':''}" data-n="${esc(p.name)}"><b title="${esc(p.name)}">${esc(p.name)}</b><small>${p.name===M.cur?'geöffnet':fmtDate(p.saved)}</small>${p.name===M.cur?'':'<button data-pa="open">Öffnen</button>'}<button data-pa="del" title="Projekt löschen">Löschen</button></div>`).join('')||'<p class="hint">Noch keine gespeicherten Projekte.</p>'}</div>
+  <div class="pjBtns"><button id="pjDl">Als Datei herunterladen (.motioncut)</button><button id="pjOpen">Projektdatei öffnen…</button>${M.be.reveal?'<button id="pjReveal">Im Finder zeigen</button>':''}</div>
+  <p class="hint">Die Projektdatei enthält Schnitte, Ebenen, Texte und Einstellungen, aber keine Videodateien. Beim Öffnen auf einem anderen Gerät die Originalvideos importieren – sie werden automatisch verknüpft.</p>`,
+  [{t:'Schließen',pri:0}]);
+ const box=document.getElementById('dlgBox');
+ const again=()=>setTimeout(projectsDialog,0);
+ box.querySelector('#pjSave').onclick=async()=>{await M.saveNow();again()};
+ box.querySelector('#pjRen').onclick=async()=>{const v=box.querySelector('#pjName').value.trim();if(!v||v===M.cur)return;const n=await M.rename(M.cur,v);mc.toast(`Umbenannt in „${n}“`);again()};
+ box.querySelector('#pjName').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();box.querySelector('#pjRen').click()}};
+ box.querySelector('#pjAs').onclick=()=>{const b=box.querySelector('#pjAs');if(b.dataset.step){const v=box.querySelector('#pjAsName').value.trim();M.saveAs(v||M.cur+' Kopie').then(again);return}
+  b.dataset.step=1;b.textContent='Speichern';b.classList.add('pri');b.insertAdjacentHTML('beforebegin',`<input id="pjAsName" value="${esc(M.cur+' Kopie')}" aria-label="Neuer Projektname" style="flex:1;min-width:160px">`);const i=box.querySelector('#pjAsName');i.focus();i.select();i.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();b.click()}}};
+ box.querySelector('#pjNew').onclick=async()=>{mc.closeDlg();await M.newProject('Neues Projekt')};
+ box.querySelector('#pjDl').onclick=()=>M.download();
+ box.querySelector('#pjOpen').onclick=()=>pjFile.click();
+ const rv=box.querySelector('#pjReveal');if(rv)rv.onclick=()=>M.be.reveal();
+ box.querySelector('.pjl').onclick=async e=>{const b=e.target.closest('[data-pa]');if(!b)return;const n=b.closest('.pjr').dataset.n;
+  if(b.dataset.pa==='open'){mc.closeDlg();await M.open(n);return}
+  if(b.dataset.pa==='del'){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Wirklich löschen?';b.classList.add('danger');return}await M.remove(n);mc.toast(`„${n}“ gelöscht`);again()}};
+}
+stEl.title='Projekte: öffnen, speichern unter, als Datei herunterladen';
+stEl.onclick=()=>projectsDialog();
+$('bProj').onclick=()=>projectsDialog();
+window.__mcStore={ready:()=>!!(MG&&MG.be.kind==='fs'),saveMedia:id=>MG?MG.saveMedia(id):null,saveNow:()=>MG?MG.saveNow():Promise.resolve(),
+ saveExport:(b,n)=>MG&&MG.be.saveExport?MG.be.saveExport(b,n):null,dialog:projectsDialog};
+if(!window.mcNative)document.addEventListener('keydown',e=>{if(!(e.metaKey||e.ctrlKey))return;const k=e.key.toLowerCase();
+ if(k==='s'){e.preventDefault();e.stopPropagation();if(e.shiftKey)projectsDialog();else MG?MG.saveNow():null}
+ else if(k==='o'){e.preventDefault();e.stopPropagation();projectsDialog()}},true);
 if(window.mcNative){
  desktop=nativeDesktop(window.mcNative);
  const n=window.mcNative,ub=$('bUpd');
@@ -1468,9 +1661,11 @@ if(window.mcNative){
  });
 }
 else{
+ if(!window.claude)setTimeout(()=>{if(!window.claude)startBrowserStore()},0);
  for(let i=0;i<50&&!window.claude?.use;i++)await new Promise(r=>setTimeout(r,100));
  try{desktop=await window.claude?.use?.('desktop')}catch(e){}
 }
+const enableHint=()=>{const b=$('bStore');if(b&&!b.hidden)b.click();else mc.toast('Projektordner nicht verfügbar')};
 if(desktop&&desktop.window&&desktop.Menu){
  document.documentElement.classList.add('app');
  desktop.app.dock.setIcon(drawIcon()).catch(()=>{});
@@ -1483,8 +1678,12 @@ if(desktop&&desktop.window&&desktop.Menu){
    {label:'Neue Komposition…',accelerator:'CmdOrCtrl+N',click:()=>mc.newComp()},
    {label:'Kompositionseinstellungen…',accelerator:'CmdOrCtrl+K',click:()=>mc.compSet()},
    {type:'separator'},
-   {label:'Jetzt speichern',accelerator:'CmdOrCtrl+S',click:()=>store.saveNow()},
-   {label:'Projektordner im Finder zeigen',click:()=>store.reveal()},
+   {label:'Neues Projekt',accelerator:'CmdOrCtrl+Shift+N',click:()=>MG&&MG.newProject('Neues Projekt')},
+   {label:'Projekte / Öffnen…',accelerator:'CmdOrCtrl+O',click:()=>projectsDialog()},
+   {label:'Speichern',accelerator:'CmdOrCtrl+S',click:()=>MG&&MG.saveNow()},
+   {label:'Speichern unter…',accelerator:'CmdOrCtrl+Shift+S',click:()=>projectsDialog()},
+   {label:'Als Datei herunterladen…',click:()=>MG&&MG.download()},
+   {label:'Projektordner im Finder zeigen',click:()=>MG&&MG.be.reveal?MG.be.reveal():enableHint()},
    {type:'separator'},
    {label:'Rendern…',accelerator:'CmdOrCtrl+M',click:()=>mc.render()}]},
   {label:'Bearbeiten',submenu:[
@@ -1506,100 +1705,21 @@ if(desktop&&desktop.window&&desktop.Menu){
   {label:'Hilfe',submenu:[{label:'Tastenkürzel',click:()=>mc.keys()}]}
  ]).catch(()=>{});
 
- /* ---- dauerhafte Speicherung in ~/Movies/MotionCut ---- */
- const fs=desktop.fs;
- const ROOT='~/Movies/MotionCut',MED=ROOT+'/Medien',EXP=ROOT+'/Exporte',PJ=ROOT+'/Projekt.motioncut.json';
- const CH=16*1024*1024;
- let ready=false,last='',busy=0,pend=new Set(),home='';
- const st=$('saveState');
- const status=(t,b)=>{st.hidden=false;st.textContent=t;st.classList.toggle('busy',!!b)};
- const q=x=>"'"+String(x).replace(/'/g,"'\\''")+"'";
- const abs=p=>p.replace(/^~/,home);
- const safe=n=>n.replace(/[\/\\:*?"<>|]+/g,'_').slice(0,120);
- async function writeBlob(path,blob){
-  for(let i=0;i===0||i<blob.size;i+=CH){const u=new Uint8Array(await blob.slice(i,i+CH).arrayBuffer());if(i===0)await fs.writeFile(path,u);else await fs.appendFile(path,u);if(!blob.size)break}
- }
- async function readBlob(path,type){
-  try{return new Blob([await fs.readFile(path)],{type})}
-  catch(e){
-   if(!/^EFBIG/.test(e.message||''))throw e;
-   const tmp=(await desktop.os.tmpdir())+'/motioncut-'+Date.now();await fs.mkdir(tmp,{recursive:true});
-   try{const r=await desktop.childProcess.exec(`split -b 16m ${q(abs(path))} ${q(tmp+'/c_')}`);if(r.code)throw new Error('split fehlgeschlagen');
-    const names=(await fs.readdir(tmp)).map(d=>d.name).sort();const parts=[];for(const n of names)parts.push(await fs.readFile(tmp+'/'+n));
-    return new Blob(parts,{type})}
-   finally{fs.rm(tmp,{recursive:true,force:true}).catch(()=>{})}
-  }
- }
- function snapshot(){const d=JSON.parse(JSON.stringify(mc.getS()));d.media.forEach(m=>{delete m.url;delete m.missing});return JSON.stringify({app:'MotionCut',v:1,S:d})}
- async function saveProject(force){
-  if(!ready||busy)return;const j=snapshot();if(j===last&&!force)return;
-  try{await fs.writeFile(PJ+'.tmp',j,'utf8');await fs.rename(PJ+'.tmp',PJ);last=j;status('Gespeichert')}
-  catch(e){status('Speichern fehlgeschlagen');mc.toast('Projekt konnte nicht gespeichert werden: '+(e.message||e))}
- }
- async function saveMedia(id){
-  if(!ready){pend.add(id);return}
-  const S=mc.getS(),m=S.media.find(x=>x.id===id),f=mc.FILES.get(id);if(!m||!f||m.file)return;
-  const ext=(f.name.match(/\.[a-z0-9]{1,5}$/i)||[''])[0].toLowerCase();
-  const name=id+ext;busy++;status(`Speichere „${m.name}“…`,1);
-  try{const src=window.mcNative&&window.mcNative.pathFor&&window.mcNative.pathFor(f);
-   if(src)await window.mcNative.fs('copyFile',src,MED+'/'+name);else await writeBlob(MED+'/'+name,f);
-   m.file=name;mc.toast(`„${m.name}“ in Filme/MotionCut gespeichert`)}
-  catch(e){mc.toast(`„${m.name}“ konnte nicht gespeichert werden: ${e.message||e}`)}
-  finally{busy--;}
-  await saveProject(true);
- }
- async function loadProject(){
-  const d=JSON.parse(await fs.readFile(PJ,'utf8'));if(!d||!d.S||!d.S.comps)throw new Error('Ungültige Projektdatei');
-  const ms=d.S.media.filter(m=>m.kind!=='gen');let i=0,miss=0;
-  for(const m of d.S.media){
-   if(m.kind==='gen')continue;i++;status(`Lade Medien ${i}/${ms.length}…`,1);
-   if(m.dur===null)m.dur=Infinity;
-   try{if(!m.file)throw 0;
-    if(window.mcNative&&window.mcNative.fileUrl&&await fs.exists(MED+'/'+m.file)){m.url=await window.mcNative.fileUrl(MED+'/'+m.file)}
-    else{const blob=await readBlob(MED+'/'+m.file,m.type||'');m.url=URL.createObjectURL(blob)}
-    if(m.kind==='image'){const im=new Image();im.src=m.url;await im.decode();mc.IMGS.set(m.id,im)}}
-   catch(e){m.missing=true;miss++}
-  }
-  d.S.media.forEach(m=>{if(m.dur===null)m.dur=Infinity});
-  mc.setS(d.S);last=snapshot();
-  status('Gespeichert');mc.toast(`Projekt geladen${ms.length?` · ${ms.length-miss} Medien`:''}${miss?` · ${miss} fehlen`:''}`);
- }
- async function init(){
-  try{
-   home=await desktop.os.homedir();
-   await fs.mkdir(MED,{recursive:true});await fs.mkdir(EXP,{recursive:true});
-   $('bStore').hidden=true;status('Lade…',1);
-   const S=mc.getS(),userMedia=S.media.some(m=>m.kind!=='gen');
-   if(await fs.exists(PJ)&&!userMedia){await loadProject();ready=true}
-   else{ready=true;for(const id of [...pend,...S.media.filter(m=>m.kind!=='gen'&&!m.file).map(m=>m.id)])await saveMedia(id);pend.clear();await saveProject(true)}
-   setInterval(()=>saveProject(false),2000);
-   addEventListener('beforeunload',()=>{if(ready){try{fs.writeFile(PJ,snapshot(),'utf8')}catch(e){}}});
-  }catch(e){status('Speichern nicht verfügbar');mc.toast('Projektordner nicht verfügbar: '+(e.message||e))}
- }
- const store={ready:()=>ready,saveMedia,
-  saveNow:()=>ready?saveProject(true).then(()=>mc.toast('Projekt gespeichert')):enable(),
-  reveal:()=>ready?desktop.shell.openPath(abs(ROOT)).catch(()=>{}):enable(),
-  async saveExport(blob,name){
-   let p=EXP+'/'+safe(name),n=1;const base=p.replace(/(\.[^.]+)$/,'');const ext=(p.match(/\.[^.]+$/)||[''])[0];
-   while(await fs.exists(p))p=`${base} ${++n}${ext}`;
-   busy++;status('Speichere Export…',1);
-   try{await writeBlob(p,blob);status('Gespeichert');desktop.shell.showItemInFolder(abs(p)).catch(()=>{});mc.toast('Export gespeichert: '+p.replace(ROOT,'Filme/MotionCut'))}
-   catch(e){mc.toast('Export konnte nicht gespeichert werden: '+(e.message||e))}finally{busy--}
-  }};
- window.__mcStore=store;
- st.onclick=()=>store.reveal();
- async function enable(){
+ /* ---- Speicherort Filme/MotionCut (Projekte in eigenem Ordner) ---- */
+ FSB=()=>fsBackend(desktop);
+ const enable=async()=>{
   try{
    const s=await desktop.permissions.state('full-access');
-   if(s==='denied'){await desktop.permissions.manage();if(await desktop.permissions.state('full-access')==='granted')init();return}
+   if(s==='denied'){await desktop.permissions.manage();if(await desktop.permissions.state('full-access')==='granted')useFs();return}
    if(s==='unavailable'){mc.toast('Dateizugriff ist für diese App nicht verfügbar.');return}
    const r=await desktop.permissions.request(['full-access']);
-   if(r['full-access']==='granted')init();else mc.toast('Ohne Dateizugriff bleiben Videos nur bis zum Schließen erhalten.');
+   if(r['full-access']==='granted')useFs();else mc.toast('Ohne Dateizugriff wird das Projekt nur in dieser App-Ansicht gespeichert.');
   }catch(e){mc.toast('Dateizugriff nicht möglich: '+(e.message||e))}
- }
+ };
+ const useFs=async()=>{$('bStore').hidden=true;try{await startManager(FSB())}catch(e){mc.toast('Projektordner nicht verfügbar: '+(e.message||e));startBrowserStore()}};
  $('bStore').onclick=enable;
- try{const s=await desktop.permissions.state('full-access');if(s==='granted')init();else{$('bStore').hidden=false;if(s==='denied')$('bStore').textContent='Dateizugriff erlauben'}}
- catch(e){$('bStore').hidden=false}
+ try{const s=await desktop.permissions.state('full-access');if(s==='granted')await useFs();else{$('bStore').hidden=false;if(s==='denied')$('bStore').textContent='Dateizugriff erlauben';startBrowserStore()}}
+ catch(e){$('bStore').hidden=false;startBrowserStore()}
 }else{
  const b=$('bInstall');
  const inst=desktop&&desktop.install;
@@ -1614,6 +1734,7 @@ if(desktop&&desktop.window&&desktop.Menu){
  };
  if(window.claude){try{offer(inst?await inst.state():'unavailable')}catch(e){offer('unavailable')}}
 }
+startBrowserStore();
 }
 </script>
 </body>

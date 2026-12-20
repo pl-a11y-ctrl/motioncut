@@ -57,8 +57,15 @@ blockiert macOS sie beim ersten Start einmal: **Systemeinstellungen → Datensch
 xattr -cr /Applications/MotionCut.app
 ```
 
-In der App werden importierte Videos, Bilder und das Projekt automatisch in `~/Filme/MotionCut` gespeichert
-(`Medien/`, `Exporte/`, `Projekt.motioncut.json`) und beim nächsten Start wieder geladen.
+### Projekte speichern
+
+MotionCut speichert automatisch alle 2 Sekunden. Beim nächsten Start öffnet sich das zuletzt bearbeitete Projekt.
+
+- **Mac-App:** Projekte liegen in `~/Filme/MotionCut/Projekte/<Name>.motioncut.json`, importierte Videos und Bilder in `Medien/`, gerenderte Videos in `Exporte/`.
+- **Browser:** Projekt und importierte Videos werden im Browser-Speicher abgelegt.
+- Über **„Projekte“** oben (oder Cmd/Strg+O): neues Projekt, Projekt öffnen, umbenennen, **Speichern unter…**, löschen.
+- **Cmd/Strg+S** speichert sofort.
+- **„Als Datei herunterladen (.motioncut)“** sichert das Projekt als Datei (ohne Videos). Mit **„Projektdatei öffnen…“** lädt man sie wieder – fehlende Videos einfach erneut importieren, sie werden automatisch verknüpft.
 
 ### Automatische Updates
 
