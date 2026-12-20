@@ -25,6 +25,7 @@ Während der Wiedergabe einen Hotkey drücken: MotionCut setzt einen Clip von *V
 
 - Clips lassen sich nicht vor 00:00 schieben.
 - Clip in der Timeline nach oben/unten ziehen: wechselt die Spur.
+- **Doppelklick auf einen Clip** öffnet ein Menü: in einen Ordner verschieben oder kopieren, neuen Ordner anlegen, oder nur den Auto-Schnitt-Clip kopieren.
 - **Ordner** (Projekt-Panel → „Neuer Ordner“): Clips aus der Timeline oder Einträge der Schnittliste auf einen Ordner ziehen.
   Jeder Ordner ist eine eigene Montage, die Clips werden hintereinander angehängt. Ordner anklicken zum Schneiden, „Rendern“ exportiert ihn.
   Aus der Timeline wird verschoben, mit gedrückter Alt-/Wahltaste kopiert. Clips aus der Schnittliste werden immer kopiert.
