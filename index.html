@@ -752,7 +752,7 @@ function renderTL(){
   return row+(tr.open&&F?propsOf(F,tr.show).map(p=>propRow(F,p)).join(''):'');
  }).join('')||'<div class="row hint" style="padding:0 12px">Leere Komposition – Footage aus dem Projekt hierher ziehen</div>';
  $('#lcount').textContent=c.layers.length?`· ${c.tracks.length}`:'';
- tracks.style.height=Math.max(buildRows().length*ROWH,40)+'px';
+ tracks.style.height=trkH(buildRows().length)+'px';
  drawTracks();
 }
 function updVals(){
@@ -779,8 +779,10 @@ function drawRuler(){
  const end=X(c.dur);if(end<W){rx.fillStyle='#0009';rx.fillRect(end,0,W-end,30)}
  const px=X(U.t);rx.fillStyle='#ff6a3d';rx.beginPath();rx.moveTo(px-6,16);rx.lineTo(px+6,16);rx.lineTo(px+6,22);rx.lineTo(px,28);rx.lineTo(px-6,22);rx.fill();
 }
+/* Spurfläche füllt den ganzen Timeline-Bereich, damit man überall einen Auswahlrahmen aufziehen kann */
+function trkH(n){const sc=$('#tlScroll');return Math.max(n*ROWH,40,sc?sc.clientHeight-1:0)}
 function drawTracks(){
- const c=comp(),rows=buildRows(),H=Math.max(rows.length*ROWH,40),W=canvasFit(tracks,tx,H);
+ const c=comp(),rows=buildRows(),H=trkH(rows.length);if(tracks.style.height!==H+'px')tracks.style.height=H+'px';const W=canvasFit(tracks,tx,H);
  tx.fillStyle='#17181b';tx.fillRect(0,0,W,H);
  const [wa0,wa1]=c.wa||[0,c.dur];
  // grid
@@ -858,7 +860,7 @@ tracks.addEventListener('pointerdown',e=>{
  if(!h.kind||h.kind==='empty'||h.kind==='prop'){
   if(!e.shiftKey&&h.kind!=='prop'){U.sel.clear()}
   if(h.kind!=='prop')U.selKeys.clear();
-  DR=h.kind==='prop'?{kind:'scrub'}:{kind:'marq',x0:e.offsetX,y0:e.offsetY,x1:e.offsetX,y1:e.offsetY,base:new Set(U.sel),act:false};seek(t);renderTL();renderSide();return;
+  DR=h.kind==='prop'?{kind:'scrub'}:{kind:'marq',x0:e.offsetX,y0:e.offsetY,x1:e.offsetX,y1:e.offsetY,base:new Set(U.sel),act:false,t};if(h.kind==='prop')seek(t);renderTL();renderSide();return;
  }
  const L=h.L;
  if(h.kind==='key'){
@@ -908,7 +910,7 @@ tracks.addEventListener('pointermove',e=>{
  reqDraw();
 });
 const endDrag=e=>{if(!DR)return;
- if(DR.kind==='marq'){const n=DR.act?U.sel.size:0;DR=null;renderTL();renderSide();reqDraw();if(n)toast(`${n} Clip${n>1?'s':''} ausgewählt`);return}
+ if(DR.kind==='marq'){const n=DR.act?U.sel.size:0;if(!DR.act)seek(DR.t);DR=null;renderTL();renderSide();reqDraw();if(n)toast(`${n} Clip${n>1?'s':''} ausgewählt`);return}
  $$('#projList .drop').forEach(x=>x.classList.remove('drop'));
  if(DR.dropComp){const ids=DR.movers.map(m=>m.l.id),snap=DR.snap,tid=DR.dropComp;DR=null;S=JSON.parse(snap);hist.push(snap);fut=[];moveLayersTo(ids,tid,!!(e&&e.altKey));return}if(DR.snap&&DR.moved){hist.push(DR.snap);fut=[];glueComp(comp(),DR.kind==='move'?new Set(DR.movers.map(m=>m.l.id)):null,DR.anch);renderSide();reqDraw()}DR=null;tracks.style.cursor='default';renderTL()};
 tracks.addEventListener('pointerup',endDrag);tracks.addEventListener('pointercancel',endDrag);
