@@ -823,6 +823,7 @@ function drawTracks(){
  // work area dim
  tx.fillStyle='#00000055';if(X(wa0)>0)tx.fillRect(0,0,X(wa0),H);if(X(wa1)<W)tx.fillRect(X(wa1),0,W-X(wa1),H);
  const end=X(c.dur);if(end<W){tx.fillStyle='#000a';tx.fillRect(end,0,W-end,H)}
+ if(DR&&DR.kind==='marq'&&DR.act){const xa=Math.min(DR.x0,DR.x1),ya=Math.min(DR.y0,DR.y1),w=Math.abs(DR.x1-DR.x0),h=Math.abs(DR.y1-DR.y0);tx.fillStyle='#ff6a3d1f';tx.fillRect(xa,ya,w,h);tx.strokeStyle='#ff6a3d';tx.lineWidth=1;tx.setLineDash([4,3]);tx.strokeRect(xa+.5,ya+.5,w,h);tx.setLineDash([])}
  const px=Math.round(X(U.t))+.5;tx.strokeStyle='#ff6a3d';tx.lineWidth=1;tx.beginPath();tx.moveTo(px,0);tx.lineTo(px,H);tx.stroke();
 }
 const PPS_MIN=0.005,PPS_MAX=400;
@@ -857,7 +858,7 @@ tracks.addEventListener('pointerdown',e=>{
  if(!h.kind||h.kind==='empty'||h.kind==='prop'){
   if(!e.shiftKey&&h.kind!=='prop'){U.sel.clear()}
   if(h.kind!=='prop')U.selKeys.clear();
-  DR={kind:'scrub'};seek(t);renderTL();renderSide();return;
+  DR=h.kind==='prop'?{kind:'scrub'}:{kind:'marq',x0:e.offsetX,y0:e.offsetY,x1:e.offsetX,y1:e.offsetY,base:new Set(U.sel),act:false};seek(t);renderTL();renderSide();return;
  }
  const L=h.L;
  if(h.kind==='key'){
@@ -876,6 +877,11 @@ tracks.addEventListener('pointerdown',e=>{
 tracks.addEventListener('pointermove',e=>{
  if(!DR)return; const t=T(e.offsetX),c=comp(),f=1/c.fps;
  if(DR.kind==='scrub'){seek(t);return}
+ if(DR.kind==='marq'){DR.x1=e.offsetX;DR.y1=e.offsetY;
+  if(!DR.act&&Math.hypot(DR.x1-DR.x0,DR.y1-DR.y0)<5)return;DR.act=true;
+  const xa=Math.min(DR.x0,DR.x1),xb=Math.max(DR.x0,DR.x1),ya=Math.min(DR.y0,DR.y1),yb=Math.max(DR.y0,DR.y1),ta=T(xa),tb=T(xb);
+  const ns=new Set(DR.base);buildRows().forEach((r,i)=>{if(r.p)return;const y=i*ROWH;if(y+ROWH-4<ya||y+4>yb)return;r.Ls.forEach(L=>{if(L.out>ta&&L.in<tb)ns.add(L.id)})});
+  U.sel=ns;drawTracks();return}
  DR.moved=true;
  if(DR.kind==='key'){let dt=snapF(t-DR.t0);DR.keys.forEach(([k,t0])=>k.t=Math.max(0,snapF(t0+dt)));DR.keys.forEach(([,,l])=>Object.values(l.k).forEach(ks=>ks.sort((a,b)=>a.t-b.t)));reqDraw();return}
  const L=DR.L,o=DR.o,ex=new Set([L.id]);const fd=finiteDur(L);
@@ -902,6 +908,7 @@ tracks.addEventListener('pointermove',e=>{
  reqDraw();
 });
 const endDrag=e=>{if(!DR)return;
+ if(DR.kind==='marq'){const n=DR.act?U.sel.size:0;DR=null;renderTL();renderSide();reqDraw();if(n)toast(`${n} Clip${n>1?'s':''} ausgewählt`);return}
  $$('#projList .drop').forEach(x=>x.classList.remove('drop'));
  if(DR.dropComp){const ids=DR.movers.map(m=>m.l.id),snap=DR.snap,tid=DR.dropComp;DR=null;S=JSON.parse(snap);hist.push(snap);fut=[];moveLayersTo(ids,tid,!!(e&&e.altKey));return}if(DR.snap&&DR.moved){hist.push(DR.snap);fut=[];glueComp(comp(),DR.kind==='move'?new Set(DR.movers.map(m=>m.l.id)):null,DR.anch);renderSide();reqDraw()}DR=null;tracks.style.cursor='default';renderTL()};
 tracks.addEventListener('pointerup',endDrag);tracks.addEventListener('pointercancel',endDrag);
