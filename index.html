@@ -185,7 +185,7 @@ textarea{width:100%;resize:vertical}
 .prog i{display:block;height:100%;background:var(--ac);width:0}
 video.prev{width:100%;border-radius:6px;background:#000;margin-top:10px}
 
-#mini{display:none;width:100%;height:34px;cursor:pointer;background:#0b0c0e}
+#mini{display:none;width:100%;height:46px;cursor:pointer;background:#0b0c0e;touch-action:none}
 body.maxview #view{position:fixed;inset:0;z-index:30;height:auto}
 body.maxview #mini{display:block}
 body.maxview #bFull{color:var(--ac);border-color:var(--ac)}
@@ -241,7 +241,7 @@ body.maxview #stage{background:#000}
       <button id="bFull" title="Vollbild-Viewer (F) – Hotkeys funktionieren weiter, Esc beendet">Vollbild</button>
     </div>
     <div id="stage"><div id="cw"><canvas id="cv"></canvas><canvas id="ov"></canvas></div><div id="flash"></div><div id="flashTag"></div></div>
-    <canvas id="mini" title="Klicken oder ziehen zum Springen"></canvas>
+    <canvas id="mini" title="Clip anklicken = auswählen (Umschalt/Cmd = mehrere) · Rahmen ziehen = mehrere auswählen · Klick ins Leere = springen · Abspielkopf ziehen = spulen · ↑/↓ = vorheriger/nächster Clip"></canvas>
     <div class="trans">
       <button id="bStart" title="Zum Anfang (Pos1)"><svg viewBox="0 0 16 16"><path d="M3 3v10" stroke="currentColor" stroke-width="1.6"/><path d="M13 3 5.5 8l7.5 5z" fill="currentColor"/></svg></button>
       <button id="bPrev" title="Ein Bild zurück (←)"><svg viewBox="0 0 16 16"><path d="M11 3 4 8l7 5z" fill="currentColor"/></svg></button>
@@ -330,7 +330,7 @@ const RESERVED=new Set([' ','f','j','k','i','o','b','n','p','s','r','t','a','u',
 
 /* ---------- state ---------- */
 let S, hist=[], fut=[], PEND=null;
-const U={t:0,playing:false,sel:new Set(),selKeys:new Set(),selCut:null,pps:40,v0:0,res:1,loop:true,snap:true,tab:'ac',selMedia:null,playRange:null,recRange:null,keyWait:null};
+const U={t:0,playing:false,sel:new Set(),selKeys:new Set(),selCut:null,selCuts:new Set(),pps:40,v0:0,res:1,loop:true,snap:true,tab:'ac',selMedia:null,playRange:null,recRange:null,keyWait:null};
 const EL=new Map(), IMGS=new Map(), FILES=new Map();
 let AX=null, REC=null, DL=null;
 
@@ -547,19 +547,49 @@ let drawQ=0;
 function reqDraw(){if(drawQ)return;drawQ=requestAnimationFrame(()=>{drawQ=0;drawAll()})}
 function drawAll(){const c=comp();renderComp(cx,c,U.t,U.res);drawOverlay();if(U.max)drawMini();else{drawRuler();drawTracks();updVals()}updTC()}
 const mini=$('#mini'),mx=mini.getContext('2d');
+function cutSel(x){return U.selCuts.has(x.id)||U.selCut===x.id}
+const MH=46;
 function drawMini(){
- const c=comp(),W=canvasFit(mini,mx,34),k=W/c.dur;
- mx.fillStyle='#0b0c0e';mx.fillRect(0,0,W,34);
- const [a,b]=c.wa||[0,c.dur];mx.fillStyle='#ffffff10';mx.fillRect(a*k,0,(b-a)*k,34);
- c.layers.filter(L=>L.ac||U.sel.has(L.id)).forEach(L=>{mx.fillStyle=L.label+'55';mx.fillRect(L.in*k,22,(L.out-L.in)*k,6)});
- c.cuts.forEach(x=>{mx.fillStyle=x.col+'aa';mx.fillRect(x.a*k,6,Math.max(2,(x.b-x.a)*k),14);mx.fillStyle=x.col;mx.fillRect(x.a*k,6,2,14);mx.fillRect(x.b*k-2,6,2,14)});
- const px=Math.round(U.t*k)+.5;mx.strokeStyle='#ff6a3d';mx.lineWidth=2;mx.beginPath();mx.moveTo(px,0);mx.lineTo(px,34);mx.stroke();
+ const c=comp(),W=canvasFit(mini,mx,MH),k=W/c.dur;
+ mx.fillStyle='#0b0c0e';mx.fillRect(0,0,W,MH);
+ const [a,b]=c.wa||[0,c.dur];mx.fillStyle='#ffffff10';mx.fillRect(a*k,0,(b-a)*k,MH);
+ c.layers.filter(L=>L.ac||U.sel.has(L.id)).forEach(L=>{mx.fillStyle=L.label+'55';mx.fillRect(L.in*k,36,(L.out-L.in)*k,6)});
+ mx.font='600 11px "IBM Plex Sans"';mx.textBaseline='middle';
+ c.cuts.forEach(x=>{const xa=x.a*k,w=Math.max(3,(x.b-x.a)*k),sel=cutSel(x);
+  mx.fillStyle=x.col+(sel?'ee':'99');mx.fillRect(xa,5,w,26);mx.fillStyle=x.col;mx.fillRect(xa,5,2,26);mx.fillRect(xa+w-2,5,2,26);
+  if(sel){mx.strokeStyle='#fff';mx.lineWidth=2;mx.strokeRect(xa+1,4,w-2,28)}
+  if(w>22){mx.fillStyle=sel?'#000':'#fff';mx.fillText(String(x.n),xa+5,18)}});
+ if(MD&&MD.kind==='marq'&&MD.act){const xa=Math.min(MD.x0,MD.x1),w=Math.abs(MD.x1-MD.x0);mx.fillStyle='#ff6a3d22';mx.fillRect(xa,1,w,MH-2);mx.strokeStyle='#ff6a3d';mx.lineWidth=1;mx.setLineDash([4,3]);mx.strokeRect(xa+.5,1.5,w,MH-3);mx.setLineDash([])}
+ const px=Math.round(U.t*k)+.5;mx.strokeStyle='#ff6a3d';mx.lineWidth=2;mx.beginPath();mx.moveTo(px,0);mx.lineTo(px,MH);mx.stroke();
+ mx.fillStyle='#ff6a3d';mx.beginPath();mx.moveTo(px-5,0);mx.lineTo(px+5,0);mx.lineTo(px,6);mx.fill();
 }
-let MD=false;
-const miniSeek=e=>{const c=comp();seek(clamp(e.offsetX/mini.clientWidth*c.dur,0,c.dur))};
-mini.addEventListener('pointerdown',e=>{MD=true;mini.setPointerCapture(e.pointerId);miniSeek(e)});
-mini.addEventListener('pointermove',e=>{if(MD)miniSeek(e)});
-mini.addEventListener('pointerup',()=>MD=false);
+let MD=null;
+const miniT=x=>{const c=comp();return clamp(x/mini.clientWidth*c.dur,0,c.dur)};
+function miniCutAt(x,y){const c=comp(),k=mini.clientWidth/c.dur;if(y>34)return null;return [...c.cuts].reverse().find(q=>x>=q.a*k-3&&x<=Math.max(q.b*k,q.a*k+3)+3)||null}
+function selectCuts(ids,primary){const c=comp();U.selCuts=new Set(ids);U.selCut=primary||ids[ids.length-1]||null;U.sel=new Set(c.cuts.filter(q=>U.selCuts.has(q.id)).map(q=>q.lid));renderTL();renderSide();reqDraw()}
+function stepCut(d){const c=comp(),cs=[...c.cuts].sort((a,b)=>a.a-b.a);if(!cs.length)return toast('Noch keine Clips');
+ let i=cs.findIndex(q=>q.id===U.selCut),n;
+ if(i>=0)n=cs[clamp(i+d,0,cs.length-1)];else n=d>0?(cs.find(q=>q.a>U.t+1e-6)||cs[cs.length-1]):([...cs].reverse().find(q=>q.a<U.t-1e-6)||cs[0]);
+ selectCuts([n.id],n.id);seek(n.a);flashCut(n)}
+function flashCut(q){if(U.max)toast(`Clip ${q.n} · ${q.pn} · ${secs(q.b-q.a)}${U.selCuts.size>1?` · ${U.selCuts.size} ausgewählt`:''}`)}
+mini.addEventListener('pointerdown',e=>{mini.setPointerCapture(e.pointerId);const c=comp(),k=mini.clientWidth/c.dur,x=e.offsetX;
+ if(Math.abs(x-U.t*k)<7){MD={kind:'scrub'};return}
+ const q=miniCutAt(x,e.offsetY),add=e.shiftKey||e.metaKey||e.ctrlKey;
+ if(q){const ids=new Set(U.selCuts.size?U.selCuts:(U.selCut?[U.selCut]:[]));
+  if(add){ids.has(q.id)?ids.delete(q.id):ids.add(q.id)}else{ids.clear();ids.add(q.id)}
+  selectCuts([...ids],ids.has(q.id)?q.id:null);if(!add)seek(q.a);flashCut(q);MD={kind:'none'};return}
+ MD={kind:'marq',x0:x,x1:x,base:add?new Set(U.selCuts.size?U.selCuts:(U.selCut?[U.selCut]:[])):new Set(),act:false}});
+mini.addEventListener('pointermove',e=>{if(!MD)return;
+ if(MD.kind==='scrub'){seek(miniT(e.offsetX));return}
+ if(MD.kind!=='marq')return;MD.x1=e.offsetX;if(!MD.act&&Math.abs(MD.x1-MD.x0)<5)return;MD.act=true;
+ const c=comp(),ta=miniT(Math.min(MD.x0,MD.x1)),tb=miniT(Math.max(MD.x0,MD.x1));
+ const ids=new Set(MD.base);c.cuts.forEach(q=>{if(q.b>ta&&q.a<tb)ids.add(q.id)});
+ U.selCuts=ids;U.selCut=[...ids].pop()||null;drawMini()});
+const miniUp=e=>{if(!MD)return;const m=MD;MD=null;
+ if(m.kind==='marq'){if(m.act){selectCuts([...U.selCuts]);const n=U.selCuts.size;toast(n?`${n} Clip${n>1?'s':''} ausgewählt`:'Keine Clips im Rahmen')}
+  else{if(!e.shiftKey&&!e.metaKey&&!e.ctrlKey)selectCuts([]);seek(miniT(m.x0))}}
+ drawMini()};
+mini.addEventListener('pointerup',miniUp);mini.addEventListener('pointercancel',miniUp);
 function setMax(on){
  if(on===U.max)return;U.max=on;document.body.classList.toggle('maxview',on);$('#bFull').textContent=on?'Vollbild beenden':'Vollbild';
  const fe=document.fullscreenElement;
@@ -613,10 +643,10 @@ function addCut(o){
  const c=comp(),p=preset(o.pid)||{color:'#999',name:'?'};
  if(S.ac.merge){
   const ov=c.cuts.filter(x=>x.lid===o.lid&&x.a<=o.b+1e-6&&x.b>=o.a-1e-6);
-  if(ov.length){const base=ov[0];base.a=Math.min(o.a,...ov.map(x=>x.a));base.b=Math.max(o.b,...ov.map(x=>x.b));c.cuts=c.cuts.filter(x=>!ov.includes(x)||x===base);U.selCut=base.id;return {cut:base,merged:true}}
+  if(ov.length){const base=ov[0];base.a=Math.min(o.a,...ov.map(x=>x.a));base.b=Math.max(o.b,...ov.map(x=>x.b));c.cuts=c.cuts.filter(x=>!ov.includes(x)||x===base);U.selCuts.clear();U.selCut=base.id;return {cut:base,merged:true}}
  }
  const cut={id:uid(),n:++c.cutN,lid:o.lid,a:o.a,b:o.b,t:o.t,pid:o.pid,col:p.color,pn:p.name};
- c.cuts.push(cut);U.selCut=cut.id;return {cut,merged:false};
+ c.cuts.push(cut);U.selCuts.clear();U.selCut=cut.id;return {cut,merged:false};
 }
 function autoCut(p){
  const c=comp(),t=U.t,T=targets(t);
@@ -802,7 +832,7 @@ function drawTracks(){
    tx.fillStyle='#00000066';tx.fillRect(x0,y+4,5,ROWH-9);tx.fillRect(x1-5,y+4,5,ROWH-9);
    // cuts
    c.cuts.filter(x=>x.lid===L.id).forEach(x=>{
-    const a=X(x.a),b=X(x.b),isSel=U.selCut===x.id;
+    const a=X(x.a),b=X(x.b),isSel=cutSel(x);
     tx.fillStyle=x.col+'55';tx.fillRect(a,y+2,b-a,ROWH-5);
     if(U.t<x.b&&U.t>x.a&&U.playing){tx.fillStyle=x.col+'33';tx.fillRect(X(U.t),y+2,b-X(U.t),ROWH-5)}
     tx.fillStyle=x.col;tx.fillRect(a,y+1,3,ROWH-3);tx.fillRect(b-3,y+1,3,ROWH-3);tx.fillRect(a,y+1,b-a,2);tx.fillRect(a,y+ROWH-4,b-a,2);
@@ -869,7 +899,7 @@ tracks.addEventListener('pointerdown',e=>{
   DR={kind:'key',t0:t,keys,snap};drawTracks();return;
  }
  if(!U.sel.has(L.id)){if(!e.shiftKey)U.sel.clear();U.sel.add(L.id);}else if(e.shiftKey&&h.kind==='move'){U.sel.delete(L.id)}
- if(h.cut){U.selCut=h.cut.id}
+ if(h.cut){U.selCuts.clear();U.selCut=h.cut.id}
  if(L.lock){renderTL();renderSide();toast('Ebene ist gesperrt');return}
  const movers=comp().layers.filter(l=>U.sel.has(l.id)&&!l.lock).map(l=>({l,o:cp({start:l.start,in:l.in,out:l.out,k:l.k}),cuts:comp().cuts.filter(c=>c.lid===l.id).map(c=>[c,c.a,c.b,c.t])}));
  DR={kind:h.kind,L,t0:t,o:{start:L.start,in:L.in,out:L.out},cut:h.cut,co:h.cut?{a:h.cut.a,b:h.cut.b}:null,movers,snap,moved:false,anch:trackStarts(comp(),new Set(movers.map(m=>m.l.id)))};
@@ -1039,7 +1069,7 @@ function sideAC(){
  </div>
  <div class="sec"><h3>Schnittliste · ${esc(c.name)}</h3>
   <div class="stat"><div><b>${cuts.length}</b><span>Clips</span></div><div><b>${tc(tot).slice(3)}</b><span>Gesamtlänge</span></div></div>${bar}
-  ${cuts.map(x=>{const L=layer(x.lid);return `<div class="cut${U.selCut===x.id?' sel':''}" data-c="${x.id}" draggable="true" title="Auf einen Ordner im Projekt-Panel ziehen"><span class="dot" style="background:${x.col}"></span><b>${x.n}</b><span class="cl">${esc(L?L.name:'Ebene gelöscht')} · ${esc(x.pn)}</span><span class="cd">${secs(x.b-x.a)}</span><span style="display:flex;gap:4px"><button data-a="cplay" title="Clip abspielen">${IC.play}</button><button data-a="cdel" title="Clip entfernen">×</button></span><span class="ct">${tc(x.a)} – ${tc(x.b)}</span></div>`}).join('')||'<p class="hint">Noch keine Clips. Starte die Wiedergabe und drücke einen Hotkey.</p>'}
+  ${cuts.map(x=>{const L=layer(x.lid);return `<div class="cut${cutSel(x)?' sel':''}" data-c="${x.id}" draggable="true" title="Auf einen Ordner im Projekt-Panel ziehen"><span class="dot" style="background:${x.col}"></span><b>${x.n}</b><span class="cl">${esc(L?L.name:'Ebene gelöscht')} · ${esc(x.pn)}</span><span class="cd">${secs(x.b-x.a)}</span><span style="display:flex;gap:4px"><button data-a="cplay" title="Clip abspielen">${IC.play}</button><button data-a="cdel" title="Clip entfernen">×</button></span><span class="ct">${tc(x.a)} – ${tc(x.b)}</span></div>`}).join('')||'<p class="hint">Noch keine Clips. Starte die Wiedergabe und drücke einen Hotkey.</p>'}
   <div class="f" style="margin-top:12px"><span>Überblendung</span><span class="in"><input type="number" min="0" step="0.1" value="${S.ac.xf}" data-s="xf"> s</span></div>
   <div class="btns"><button class="pri" data-a="hl"${cuts.length?'':' disabled'}>Highlight-Komposition erstellen</button></div>
   <div class="btns"><button data-a="splitall"${cuts.length?'':' disabled'}>An Clipgrenzen teilen</button><button data-a="keep"${cuts.length?'':' disabled'}>Nur Clips behalten</button><button data-a="clear"${cuts.length?'':' disabled'}>Liste leeren</button></div>
@@ -1107,9 +1137,9 @@ function setF(L,f,i){
 side.addEventListener('click',e=>{
  const kc=e.target.closest('[data-key]');if(kc){U.keyWait=kc.dataset.key;renderSide();toast('Jetzt die gewünschte Taste drücken (Esc bricht ab)');return}
  const cr=e.target.closest('.cut');const b=e.target.closest('button[data-a]');
- if(cr&&!b){const x=comp().cuts.find(c=>c.id===cr.dataset.c);U.selCut=x.id;U.sel=new Set([x.lid]);seek(x.a);renderTL();renderSide();return}
+ if(cr&&!b){const x=comp().cuts.find(c=>c.id===cr.dataset.c);U.selCuts.clear();U.selCut=x.id;U.sel=new Set([x.lid]);seek(x.a);renderTL();renderSide();return}
  if(!b)return;const a=b.dataset.a,c=comp();
- if(a==='cplay'){const x=c.cuts.find(c=>c.id===cr.dataset.c);U.selCut=x.id;stop();U.t=x.a;U.playRange=[x.a,x.b];play();renderSide();return}
+ if(a==='cplay'){const x=c.cuts.find(c=>c.id===cr.dataset.c);U.selCuts.clear();U.selCut=x.id;stop();U.t=x.a;U.playRange=[x.a,x.b];play();renderSide();return}
  if(a==='csv'){copyText(cutsCSV(),'CSV');return} if(a==='edl'){copyText(cutsEDL(),'EDL');return}
  if(a==='csvdl'){saveFile(c.name+' Schnittliste.csv',cutsCSV());return}
  if(a==='hl'){buildHighlight();return}
@@ -1169,7 +1199,7 @@ function compDialog(c,isNew){
  $('#dP').onchange=e=>{if(!e.target.value)return;const[w,h]=e.target.value.split('x');$('#dW').value=w;$('#dH').value=h};
 }
 function keysDialog(){
- const k=[['Leertaste','Abspielen / Pause'],...S.presets.map(p=>[p.key.toUpperCase(),`Auto-Schnitt „${p.name}“: −${secs(p.pre)} / +${secs(p.post)}`]),['← / →','Ein Bild zurück / vor (Umschalt: 10 Bilder)'],['Pos1 / Ende','Anfang / Ende'],['F','Vollbild-Viewer ein/aus (Esc beendet)'],['Doppelklick auf Text','Text bearbeiten'],['J / K','Vorheriger / nächster Keyframe oder Clipgrenze'],['I / O','Zum In- / Out-Punkt der Ebene'],['B / N','Arbeitsbereich Anfang / Ende setzen'],['[ / ]','Ebene am Abspielkopf beginnen / enden lassen'],['Alt+[ / Alt+]','Anfang / Ende auf Abspielkopf trimmen'],['Strg+Umschalt+D','Ebene am Abspielkopf teilen'],['Strg+D','Ebene duplizieren'],['Entf','Auswahl löschen (Keyframes, Clip oder Ebenen)'],['P S R T A','Position, Skalierung, Drehung, Deckkraft, Ankerpunkt einblenden'],['U','Animierte Eigenschaften einblenden'],['F9','Easy Ease auf ausgewählte Keyframes'],['+ / −','Timeline zoomen'],['#','Timeline einpassen'],['Strg+Z / Strg+Umschalt+Z','Rückgängig / Wiederholen'],['Strg+A','Alle Ebenen auswählen']];
+ const k=[['Leertaste','Abspielen / Pause'],...S.presets.map(p=>[p.key.toUpperCase(),`Auto-Schnitt „${p.name}“: −${secs(p.pre)} / +${secs(p.post)}`]),['← / →','Ein Bild zurück / vor (Umschalt: 10 Bilder)'],['Pos1 / Ende','Anfang / Ende'],['F','Vollbild-Viewer ein/aus (Esc beendet)'],['↑ / ↓','Vorherigen / nächsten Auto-Schnitt-Clip auswählen (auch im Vollbild)'],['Eingabe','Ausgewählten Clip abspielen'],['Doppelklick auf Text','Text bearbeiten'],['J / K','Vorheriger / nächster Keyframe oder Clipgrenze'],['I / O','Zum In- / Out-Punkt der Ebene'],['B / N','Arbeitsbereich Anfang / Ende setzen'],['[ / ]','Ebene am Abspielkopf beginnen / enden lassen'],['Alt+[ / Alt+]','Anfang / Ende auf Abspielkopf trimmen'],['Strg+Umschalt+D','Ebene am Abspielkopf teilen'],['Strg+D','Ebene duplizieren'],['Entf','Auswahl löschen (Keyframes, Clip oder Ebenen)'],['P S R T A','Position, Skalierung, Drehung, Deckkraft, Ankerpunkt einblenden'],['U','Animierte Eigenschaften einblenden'],['F9','Easy Ease auf ausgewählte Keyframes'],['+ / −','Timeline zoomen'],['#','Timeline einpassen'],['Strg+Z / Strg+Umschalt+Z','Rückgängig / Wiederholen'],['Strg+A','Alle Ebenen auswählen']];
  dialog(`<h2>Tastenkürzel</h2><table>${k.map(([a,b])=>`<tr><td><kbd>${esc(a)}</kbd></td><td>${esc(b)}</td></tr>`).join('')}</table><p class="hint">Auto-Schnitt-Tasten und Zeiten änderst du im Panel „Auto-Schnitt“.</p>`,[{t:'Schließen',pri:1}]);
 }
 
@@ -1228,6 +1258,9 @@ document.addEventListener('keydown',e=>{
  switch(k){
   case 'arrowleft':e.preventDefault();seek(U.t-f*(e.shiftKey?10:1));break;
   case 'arrowright':e.preventDefault();seek(U.t+f*(e.shiftKey?10:1));break;
+  case 'arrowup':e.preventDefault();stepCut(-1);break;
+  case 'arrowdown':e.preventDefault();stepCut(1);break;
+  case 'enter':{const q=c.cuts.find(x=>x.id===U.selCut);if(!q)break;e.preventDefault();stop();U.t=q.a;U.playRange=[q.a,q.b];play();break}
   case 'pageup':e.preventDefault();seek(U.t-f);break;
   case 'pagedown':e.preventDefault();seek(U.t+f);break;
   case 'home':e.preventDefault();seek(0);break;
@@ -1241,11 +1274,11 @@ document.addEventListener('keydown',e=>{
   case '[':case ']':{if(!sel.length)break;commit();sel.forEach(L=>{if(L.lock)return;if(e.altKey){if(k==='['){if(U.t<L.out)L.in=Math.max(snapF(U.t),finiteDur(L)!=null?L.start:0)}else{if(U.t>L.in)L.out=Math.min(snapF(U.t)+f,finiteDur(L)!=null?L.start+finiteDur(L):1e9)}}else{const dt=Math.max(k==='['?snapF(U.t)-L.in:snapF(U.t)-L.out,-L.in);shiftLayer(L,dt)}});renderTL();renderSide();reqDraw();e.preventDefault();break}
   case 'delete':case 'backspace':{e.preventDefault();
    if(U.selKeys.size){commit();c.layers.forEach(L=>Object.keys(L.k).forEach(p=>{L.k[p]=L.k[p].filter(x=>!U.selKeys.has(x.id));if(!L.k[p].length)delete L.k[p]}));U.selKeys.clear()}
-   else if(U.selCut&&U.tab==='ac'&&c.cuts.some(x=>x.id===U.selCut)){commit();c.cuts=c.cuts.filter(x=>x.id!==U.selCut);U.selCut=null}
+   else if((U.selCuts.size||U.selCut)&&(U.tab==='ac'||U.max)&&c.cuts.some(cutSel)){commit();const n=c.cuts.filter(cutSel).length;c.cuts=c.cuts.filter(x=>!cutSel(x));U.selCuts.clear();U.selCut=null;toast(`${n} Clip${n>1?'s':''} entfernt`)}
    else if(U.sel.size){commit();delLayers()}
    refresh();break}
   case 'f':setMax(!U.max);break;
-  case 'escape':if(U.max){setMax(false);break}U.sel.clear();U.selKeys.clear();U.selCut=null;renderTL();renderSide();reqDraw();break;
+  case 'escape':if(U.max){setMax(false);break}U.sel.clear();U.selKeys.clear();U.selCuts.clear();U.selCut=null;renderTL();renderSide();reqDraw();break;
   case 'f9':{e.preventDefault();if(!U.selKeys.size)break;commit();c.layers.forEach(L=>Object.values(L.k).forEach(ks=>ks.forEach(x=>{if(U.selKeys.has(x.id))x.e=x.e?0:1})));reqDraw();toast('Easy Ease umgeschaltet');break}
   case '+':zoomTo(U.pps*1.4,X(U.t));break;
   case '-':zoomTo(U.pps/1.4,X(U.t));break;
@@ -1387,7 +1420,7 @@ window.__mc={act,undo,redo,splitSel,dupSel,selAll,fitTL,toggle,
  importDlg:()=>$('#file').click(),newComp:()=>$('#bNewComp').click(),compSet:()=>compDialog(comp(),false),render:renderDialog,keys:keysDialog,text:()=>$('#bText').click(),solid:()=>$('#bSolid').click(),
  maxView:()=>setMax(!U.max),zoomIn:()=>zoomTo(U.pps*1.4,X(U.t)),zoomOut:()=>zoomTo(U.pps/1.4,X(U.t)),
  getS:()=>S,FILES,IMGS,toast,dialog,
- setS:(s,keepView)=>{U.external=true;stop();S=s;U.sel=new Set();U.selKeys.clear();U.selCut=null;U.t=clamp(U.t,0,comp().dur);EL.forEach(e=>{e.pause();e.removeAttribute('src')});EL.clear();refresh();fitTL()},
+ setS:(s,keepView)=>{U.external=true;stop();S=s;U.sel=new Set();U.selKeys.clear();U.selCuts.clear();U.selCut=null;U.t=clamp(U.t,0,comp().dur);EL.forEach(e=>{e.pause();e.removeAttribute('src')});EL.clear();refresh();fitTL()},
  rerender:()=>{renderProject();reqDraw()}};
 const H=window.claude&&window.claude.hot;
 if(H){H.snapshot(()=>({S,t:U.t}));H.ready(start)}else start(null);
