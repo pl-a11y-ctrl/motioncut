@@ -44,7 +44,16 @@ xattr -cr /Applications/MotionCut.app
 In der App werden importierte Videos, Bilder und das Projekt automatisch in `~/Filme/MotionCut` gespeichert
 (`Medien/`, `Exporte/`, `Projekt.motioncut.json`) und beim nächsten Start wieder geladen.
 
-Neue Version: `version` in `package.json` erhöhen und auf `main` pushen – GitHub Actions baut die DMGs und legt das Release an.
+### Automatische Updates
+
+Ab Version 1.1.0 aktualisiert sich die App selbst:
+
+- **Bei jedem Start** lädt sie die neueste `index.html` vom Branch `main`. Jede Änderung, die dort landet, ist also beim nächsten Start in der App – ohne neue DMG.
+- **Während sie läuft**, prüft sie alle 10 Minuten. Gibt es eine Änderung, erscheint oben der Button **„Update bereit – neu laden“** (das Projekt wird vorher gespeichert).
+- **Ohne Internet** startet die zuletzt geladene Version.
+- **Neue App-Versionen** (Änderungen an `main.js`/`preload.js`) meldet die App über den Button **„Neue App-Version …“**, der zum Release führt.
+
+Neue DMG: `version` in `package.json` erhöhen und auf `main` pushen – GitHub Actions baut die DMGs und legt das Release an.
 
 ## Starten
 

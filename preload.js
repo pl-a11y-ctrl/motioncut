@@ -11,4 +11,7 @@ contextBridge.exposeInMainWorld('mcNative', {
   showItem: (p) => ipcRenderer.invoke('mc-show', p),
   setMenu: (tpl) => ipcRenderer.invoke('mc-menu-set', tpl),
   onMenu: (cb) => ipcRenderer.on('mc-menu', (_e, id) => cb(id)),
+  onUpdate: (cb) => ipcRenderer.on('mc-update', (_e, info) => cb(info)),
+  appVersion: () => ipcRenderer.invoke('mc-app-version'),
+  reload: () => ipcRenderer.invoke('mc-reload'),
 });

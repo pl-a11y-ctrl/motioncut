@@ -198,6 +198,7 @@ body.maxview #stage{background:#000}
   <span class="sp"></span>
   <button id="bStore" hidden title="Videos und Projekt dauerhaft im Ordner Filme/MotionCut speichern">Speichern auf dem Mac aktivieren</button>
   <button id="saveState" class="ghost" hidden title="Projektordner im Finder öffnen"></button>
+  <button id="bUpd" class="pri" hidden></button>
   <button id="bInstall" hidden>Als Mac-App installieren</button>
   <button id="bKeys">Tastenkürzel</button>
   <button id="bRender" class="pri">Rendern</button>
@@ -1179,6 +1180,7 @@ function drawIcon(){
  return c.toDataURL('image/png');
 }
 let desktop=null;
+const $=s=>document.getElementById(s);
 function nativeDesktop(n){
  const handlers=new Map();n.onMenu(id=>{const f=handlers.get(id);if(f)f()});
  const ser=t=>t.map(i=>{const o={};for(const k of ['label','role','type','accelerator','enabled','checked'])if(i[k]!=null)o[k]=i[k];if(i.click){const id='m'+handlers.size;handlers.set(id,i.click);o.id=id}if(i.submenu)o.submenu=ser(i.submenu);return o});
@@ -1193,12 +1195,21 @@ function nativeDesktop(n){
   childProcess:{exec:c=>n.exec(c)},
   shell:{openPath:p=>n.openPath(p),showItemInFolder:p=>n.showItem(p)}};
 }
-if(window.mcNative)desktop=nativeDesktop(window.mcNative);
+if(window.mcNative){
+ desktop=nativeDesktop(window.mcNative);
+ const n=window.mcNative,ub=$('bUpd');
+ if(n.onUpdate)n.onUpdate(info=>{
+  ub.hidden=false;
+  if(info.kind==='ui'){ub.textContent='Update bereit – neu laden';ub.title='Eine neue Version von MotionCut wurde geladen. Dein Projekt ist gespeichert.';
+   ub.onclick=async()=>{try{await window.__mcStore?.saveNow?.()}catch(e){}n.reload?n.reload():location.reload()};
+   mc.toast('Neue MotionCut-Version geladen – oben auf „Update bereit“ klicken')}
+  else if(info.kind==='app'&&/^https:\/\/github\.com\//.test(info.url)){ub.textContent='Neue App-Version '+info.version;ub.title='Neue DMG auf GitHub herunterladen';ub.onclick=()=>window.open(info.url,'_blank')}
+ });
+}
 else{
  for(let i=0;i<50&&!window.claude?.use;i++)await new Promise(r=>setTimeout(r,100));
  try{desktop=await window.claude?.use?.('desktop')}catch(e){}
 }
-const $=s=>document.getElementById(s);
 if(desktop&&desktop.window&&desktop.Menu){
  document.documentElement.classList.add('app');
  desktop.app.dock.setIcon(drawIcon()).catch(()=>{});
