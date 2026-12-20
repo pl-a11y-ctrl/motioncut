@@ -53,7 +53,7 @@ Als Desktop-App aus dem Quellcode: `npm install && npm start`.
 
 ## Tastenkürzel
 
-Leertaste abspielen · ←/→ Bild · J/K Keyframe · I/O In/Out · B/N Arbeitsbereich · Alt+[ / Alt+] trimmen ·
+Leertaste abspielen · F Vollbild-Viewer (Hotkeys bleiben aktiv, Esc beendet) · ←/→ Bild · J/K Keyframe · I/O In/Out · B/N Arbeitsbereich · Alt+[ / Alt+] trimmen ·
 Strg+Umschalt+D teilen · P S R T A U Eigenschaften · F9 Easy Ease · Strg+Z rückgängig
 
 ## Online

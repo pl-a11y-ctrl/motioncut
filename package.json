@@ -1,7 +1,7 @@
 {
   "name": "motioncut",
   "productName": "MotionCut",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Compositing- und Schnitteditor mit Auto-Schnitt per Hotkey",
   "main": "main.js",
   "license": "MIT",
