@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MotionCut</title>
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": []}</script>
 <meta name="claude:search" content="MotionCut ist ein Compositing- und Videoschnittprogramm im Browser im Stil von After Effects: Kompositionen, Ebenen-Timeline, Keyframes, Effekte, Mischmodi und Rendern als Video. Besonderheit ist der Auto-Schnitt: Während der Wiedergabe setzt ein Hotkey einen Clip mit festgelegter Laufzeit vor und nach dem Abspielkopf, pro Ebene einstellbar, mit Schnittliste, EDL-Export und automatischer Highlight-Komposition. Dunkle Profi-Oberfläche mit Projekt-, Viewer-, Eigenschaften- und Timeline-Panel.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -34,6 +35,9 @@ h2{font-size:13px;font-weight:600;margin:0;color:var(--dim)}
 #top .sp{flex:1}
 #top label.btn{background:var(--p3);border:1px solid var(--ln);border-radius:5px;padding:5px 10px;cursor:pointer}
 #top label.btn:hover{background:#363b43}
+html.app #top{padding-left:84px;app-region:drag;-webkit-app-region:drag}
+html.app #top>*{app-region:no-drag;-webkit-app-region:no-drag}
+html.app #top .sp{app-region:drag;-webkit-app-region:drag}
 
 /* main */
 #main{display:grid;grid-template-columns:230px minmax(0,1fr) 330px;min-height:0}
@@ -184,6 +188,7 @@ video.prev{width:100%;border-radius:6px;background:#000;margin-top:10px}
   <button id="bUndo" title="Rückgängig (Strg+Z)">Rückgängig</button>
   <button id="bRedo" title="Wiederholen (Strg+Umschalt+Z)">Wiederholen</button>
   <span class="sp"></span>
+  <button id="bInstall" hidden>Als Mac-App installieren</button>
   <button id="bKeys">Tastenkürzel</button>
   <button id="bRender" class="pri">Rendern</button>
 </header>
@@ -1016,11 +1021,11 @@ document.addEventListener('keydown',e=>{
  const c=comp(),k=e.key.toLowerCase(),mod=e.ctrlKey||e.metaKey,f=1/c.fps;
  if(k===' '){e.preventDefault();toggle();return}
  if(!mod&&!e.altKey){const p=S.presets.find(p=>p.key===k);if(p){e.preventDefault();autoCut(p);return}}
- if(mod&&k==='z'){e.preventDefault();e.shiftKey?redo():undo();return}
- if(mod&&k==='y'){e.preventDefault();redo();return}
- if(mod&&e.shiftKey&&k==='d'){e.preventDefault();splitSel();return}
- if(mod&&k==='d'){e.preventDefault();if(!U.sel.size)return;commit();const ns=new Set();c.layers.filter(L=>U.sel.has(L.id)).forEach(L=>{const R=cloneLayer(L);R.name+=' Kopie';c.layers.splice(c.layers.indexOf(L),0,R);ns.add(R.id)});U.sel=ns;refresh();return}
- if(mod&&k==='a'){e.preventDefault();U.sel=new Set(c.layers.map(L=>L.id));renderTL();renderSide();reqDraw();return}
+ if(mod&&k==='z'){e.preventDefault();e.shiftKey?act('redo',redo):act('undo',undo);return}
+ if(mod&&k==='y'){e.preventDefault();act('redo',redo);return}
+ if(mod&&e.shiftKey&&k==='d'){e.preventDefault();act('split',splitSel);return}
+ if(mod&&k==='d'){e.preventDefault();act('dup',dupSel);return}
+ if(mod&&k==='a'){e.preventDefault();act('all',selAll);return}
  if(mod)return;
  const sel=c.layers.filter(L=>U.sel.has(L.id));
  switch(k){
@@ -1059,6 +1064,10 @@ $('#bPlay').onclick=toggle;$('#bStart').onclick=()=>seek(0);$('#bEnd').onclick=(
 $('#bPrev').onclick=()=>seek(U.t-1/fps());$('#bNext').onclick=()=>seek(U.t+1/fps());
 $('#bLoop').onclick=()=>{U.loop=!U.loop;setPlayBtn()};
 $('#chips').onclick=e=>{const b=e.target.closest('[data-pid]');if(b)autoCut(preset(b.dataset.pid))};
+const lastAct={};
+function act(n,fn){const now=performance.now();if(now-(lastAct[n]||0)<150)return;lastAct[n]=now;fn()}
+function dupSel(){const c=comp();if(!U.sel.size)return;commit();const ns=new Set();c.layers.filter(L=>U.sel.has(L.id)).forEach(L=>{const R=cloneLayer(L);R.name+=' Kopie';c.layers.splice(c.layers.indexOf(L),0,R);ns.add(R.id)});U.sel=ns;refresh()}
+function selAll(){U.sel=new Set(comp().layers.map(L=>L.id));renderTL();renderSide();reqDraw()}
 $('#bUndo').onclick=undo;$('#bRedo').onclick=redo;$('#bKeys').onclick=keysDialog;$('#bRender').onclick=renderDialog;
 $('#bNewComp').onclick=()=>{const c=comp();compDialog({name:'Komp '+(S.comps.length+1),w:c.w,h:c.h,fps:c.fps,dur:30,bg:'#101114'},true)};
 $('#bCompSet').onclick=()=>compDialog(comp(),false);
@@ -1105,9 +1114,71 @@ function start(d){
  document.fonts&&document.fonts.ready.then(()=>{renderTL();reqDraw()});
  FONTS.forEach(f=>document.fonts&&document.fonts.load(`400 40px "${f}"`).then(reqDraw).catch(()=>{}));
 }
+window.__mc={act,undo,redo,splitSel,dupSel,selAll,fitTL,toggle,
+ importDlg:()=>$('#file').click(),newComp:()=>$('#bNewComp').click(),compSet:()=>compDialog(comp(),false),render:renderDialog,keys:keysDialog,text:()=>$('#bText').click(),solid:()=>$('#bSolid').click(),
+ zoomIn:()=>zoomTo(U.pps*1.4,X(U.t)),zoomOut:()=>zoomTo(U.pps/1.4,X(U.t))};
 const H=window.claude&&window.claude.hot;
 if(H){H.snapshot(()=>({S,t:U.t}));H.ready(start)}else start(null);
 try{window.claude?.use?.('downloads').then(d=>{DL=d;if(d&&U.tab==='ac')renderSide()}).catch(()=>{})}catch(e){}
+}
+</script>
+<script type="module">
+{
+const mc=window.__mc;
+function drawIcon(){
+ const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');
+ const rr=(X,Y,W,H,R)=>{x.beginPath();x.roundRect(X,Y,W,H,R)};
+ rr(8,8,240,240,54);x.fillStyle='#16171b';x.fill();
+ const g=x.createConicGradient(3.5,128,128);g.addColorStop(0,'#ff6a3d');g.addColorStop(.33,'#e0559a');g.addColorStop(.66,'#33c3b0');g.addColorStop(1,'#ff6a3d');
+ rr(40,40,176,176,40);x.fillStyle=g;x.fill();
+ x.fillStyle='#16171b';x.beginPath();x.moveTo(98,78);x.lineTo(98,178);x.lineTo(180,128);x.closePath();x.fill();
+ x.strokeStyle='#fff';x.lineWidth=12;x.lineCap='round';x.beginPath();x.moveTo(60,196);x.lineTo(196,60);x.stroke();
+ return c.toDataURL('image/png');
+}
+let desktop=null;
+try{desktop=await window.claude?.use?.('desktop')}catch(e){}
+if(desktop&&desktop.window&&desktop.Menu){
+ document.documentElement.classList.add('app');
+ desktop.app.dock.setIcon(drawIcon()).catch(()=>{});
+ desktop.window.setOptions({titleBarStyle:'hiddenInset',dragHeight:46,trafficLightPosition:{x:16,y:15},backgroundColor:'#121316',width:1500,height:950,minWidth:1000,minHeight:640}).catch(()=>{});
+ const ae=()=>document.activeElement;
+ const inField=()=>ae()&&ae().matches('input,textarea');
+ desktop.Menu.setApplicationMenu([
+  {label:'Ablage',submenu:[
+   {label:'Importieren…',accelerator:'CmdOrCtrl+I',click:()=>mc.importDlg()},
+   {label:'Neue Komposition…',accelerator:'CmdOrCtrl+N',click:()=>mc.newComp()},
+   {label:'Kompositionseinstellungen…',accelerator:'CmdOrCtrl+K',click:()=>mc.compSet()},
+   {type:'separator'},
+   {label:'Rendern…',accelerator:'CmdOrCtrl+M',click:()=>mc.render()}]},
+  {label:'Bearbeiten',submenu:[
+   {label:'Rückgängig',accelerator:'CmdOrCtrl+Z',click:()=>inField()?document.execCommand('undo'):mc.act('undo',mc.undo)},
+   {label:'Wiederholen',accelerator:'CmdOrCtrl+Shift+Z',click:()=>inField()?document.execCommand('redo'):mc.act('redo',mc.redo)},
+   {type:'separator'},{role:'cut'},{role:'copy'},{role:'paste'},
+   {label:'Alles auswählen',accelerator:'CmdOrCtrl+A',click:()=>inField()?ae().select():mc.act('all',mc.selAll)}]},
+  {label:'Ebene',submenu:[
+   {label:'Neue Textebene',accelerator:'CmdOrCtrl+Alt+Shift+T',click:()=>mc.text()},
+   {label:'Neue Farbfläche',accelerator:'CmdOrCtrl+Y',click:()=>mc.solid()},
+   {type:'separator'},
+   {label:'Ebene teilen',accelerator:'CmdOrCtrl+Shift+D',click:()=>mc.act('split',mc.splitSel)},
+   {label:'Duplizieren',accelerator:'CmdOrCtrl+D',click:()=>mc.act('dup',mc.dupSel)}]},
+  {label:'Ansicht',submenu:[
+   {label:'Timeline vergrößern',accelerator:'CmdOrCtrl+Plus',click:()=>mc.zoomIn()},
+   {label:'Timeline verkleinern',accelerator:'CmdOrCtrl+-',click:()=>mc.zoomOut()},
+   {label:'Timeline einpassen',accelerator:'CmdOrCtrl+0',click:()=>mc.fitTL()},
+   {type:'separator'},{role:'togglefullscreen'}]},
+  {label:'Hilfe',submenu:[{label:'Tastenkürzel',click:()=>mc.keys()}]}
+ ]).catch(()=>{});
+}else if(desktop&&desktop.install){
+ const b=document.getElementById('bInstall');
+ const offer=async st=>{
+  if(st==='opened'||st==='cancelled')return;
+  const open=st==='installed'&&desktop.install.open;
+  if(open||st==='available'){b.hidden=false;b.textContent=open?'Mac-App öffnen':'Als Mac-App installieren';
+   b.onclick=()=>desktop.install[open?'open':'request']().then(offer,()=>{})}
+  else b.hidden=true;
+ };
+ try{offer(await desktop.install.state())}catch(e){}
+}
 }
 </script>
 </body>

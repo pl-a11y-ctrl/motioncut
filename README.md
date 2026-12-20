@@ -26,6 +26,10 @@ Während der Wiedergabe einen Hotkey drücken: MotionCut setzt einen Clip von *V
 Kompositionen, Import von Video/Bild/Audio, Text- und Farbflächen-Ebenen, Timeline mit Verschieben/Trimmen/Teilen,
 Keyframes mit Easy Ease, Effekte, Mischmodi, Rückgängig/Wiederholen und Rendern als MP4/WebM mit Ton.
 
+## Als Mac-App
+
+In der Claude-Desktop-App das MotionCut-Artifact öffnen und „Als App installieren“ wählen (oder den Button „Als Mac-App installieren“ in der Kopfzeile). Die App bekommt ein eigenes Fenster, Icon und eine Menüleiste (Ablage, Bearbeiten, Ebene, Ansicht, Hilfe).
+
 ## Starten
 
 Keine Installation nötig: `index.html` in einem aktuellen Browser (Chrome, Edge, Firefox) öffnen.
