@@ -137,6 +137,7 @@ textarea{width:100%;resize:vertical}
 .row .ac.on{color:var(--ac)}
 .row .tw{width:18px;color:var(--dim);transition:transform .15s}
 .row .tw.open{transform:rotate(90deg)}
+.row .tcn{font:500 10px 'IBM Plex Mono',monospace;color:var(--mut,#959ca7);background:#ffffff12;border-radius:8px;padding:1px 6px;margin-right:4px;flex:none}
 .row .lab{width:10px;height:14px;border-radius:2px;flex:none}
 .row .num{width:18px;text-align:center;color:var(--dim);font-size:12px;cursor:grab}
 .row .nm{flex:1;background:transparent;border:1px solid transparent;padding:2px 4px}
@@ -346,6 +347,7 @@ function freshState(){
  tx.k.op=[{id:uid(),t:0,v:0,e:1},{id:uid(),t:1,v:100,e:1},{id:uid(),t:5,v:100,e:1},{id:uid(),t:6,v:0,e:1}];
  tx.k.scale=[{id:uid(),t:0,v:85,e:1},{id:uid(),t:6,v:100,e:1}];
  c.layers=[tx,g];
+ c.tracks=[{id:'t_text',name:'Text',open:false,show:null},{id:'t_demo',name:'Demo-Footage',open:false,show:null}];tx.track='t_text';g.track='t_demo';
  const p=S.presets;
  c.cuts=[
   {id:uid(),n:1,lid:g.id,a:11,b:17,t:14,pid:p[0].id,col:p[0].color,pn:p[0].name},
@@ -422,6 +424,25 @@ function setVal(L,pid,v,t){
 function mat(L,t){const p=val(L,'pos',t),a=val(L,'anchor',t),s=val(L,'scale',t)/100,r=val(L,'rot',t);return new DOMMatrix().translate(p[0],p[1]).rotate(r).scale(s,s).translate(-a[0],-a[1])}
 function filterStr(L){const f=L.fx,o=[];if(f.blur)o.push(`blur(${f.blur}px)`);if(f.bright!=100)o.push(`brightness(${f.bright}%)`);if(f.contrast!=100)o.push(`contrast(${f.contrast}%)`);if(f.sat!=100)o.push(`saturate(${f.sat}%)`);if(f.hue)o.push(`hue-rotate(${f.hue}deg)`);if(f.invert)o.push(`invert(${f.invert}%)`);if(f.shadow)o.push(`drop-shadow(0 ${f.shadow}px ${f.shadow*1.5}px rgba(0,0,0,.65))`);return o.join(' ')||'none'}
 function cloneLayer(L){const R=cp(L);R.id=uid();Object.values(R.k).forEach(ks=>ks.forEach(k=>k.id=uid()));return R}
+/* Spuren: c.tracks (oben→unten), jede Ebene/Clip gehört über L.track zu einer Spur */
+function ensureTracks(c){
+ const legacy=!Array.isArray(c.tracks);let ltx=null;if(legacy)c.tracks=[];
+ const ids=new Set(c.tracks.map(t=>t.id));
+ c.layers.forEach((L,i)=>{if(L.track&&ids.has(L.track))return;
+  if(legacy&&L.kind==='text'&&ltx){L.track=ltx.id;return}
+  const tr={id:uid(),name:legacy&&L.kind==='text'?'Text':L.name,open:!!L.open,show:L.show||null};if(legacy&&L.kind==='text')ltx=tr;
+  let pi=0;for(let j=i-1;j>=0;j--){const q=c.layers[j];if(q.track&&ids.has(q.track)){pi=c.tracks.findIndex(t=>t.id===q.track)+1;break}}
+  c.tracks.splice(pi,0,tr);ids.add(tr.id);L.track=tr.id});
+ const used=new Set(c.layers.map(L=>L.track));c.tracks=c.tracks.filter(t=>used.has(t.id));
+ const ix=new Map(c.tracks.map((t,i)=>[t.id,i]));
+ c.layers.sort((a,b)=>ix.get(a.track)-ix.get(b.track)||b.in-a.in);
+ return c.tracks;
+}
+function trackOf(c,L){return c.tracks.find(t=>t.id===L.track)}
+function trackLayers(c,tr){return c.layers.filter(L=>L.track===tr.id)}
+function newTrack(c,idx,name){const tr={id:uid(),name:name||'Spur',open:false,show:null};c.tracks.splice(clamp(idx,0,c.tracks.length),0,tr);return tr}
+function focusLayer(Ls){return Ls.find(L=>U.sel.has(L.id))||Ls[Ls.length-1]}
+function namedTrack(c,name,test){ensureTracks(c);return c.tracks.find(t=>t.name===name&&(!test||trackLayers(c,t).every(test)))||newTrack(c,0,name)}
 function splitAt(L,t){
  const c=comp(); t=snapF(t); if(t<=L.in+1e-6||t>=L.out-1e-6)return null;
  const R=cloneLayer(L); R.in=t; L.out=t;
@@ -621,18 +642,18 @@ function buildHighlight(){
  const c=comp(),cuts=sortedCuts().filter(x=>layer(x.lid)); if(!cuts.length)return toast('Die Schnittliste ist leer');
  const xf=Math.max(0,+S.ac.xf||0);
  commit();
- const nc={id:uid(),name:c.name+' – Highlights',w:c.w,h:c.h,fps:c.fps,dur:1,bg:c.bg,layers:[],cuts:[],cutN:0,wa:null};
+ const nc={id:uid(),name:c.name+' – Highlights',w:c.w,h:c.h,fps:c.fps,dur:1,bg:c.bg,layers:[],cuts:[],cutN:0,wa:null,tracks:[{id:uid(),name:'Highlights',open:false,show:null}]};
  let cur=0;
  cuts.forEach((x,i)=>{
   const L=layer(x.lid),d=x.b-x.a,R=cloneLayer(L),off=cur-x.a;
-  R.start+=off;R.in=cur;R.out=cur+d;R.ac=false;R.name=`${L.name} · Clip ${x.n}`;R.label=x.col;
+  R.start+=off;R.in=cur;R.out=cur+d;R.ac=false;R.name=`${L.name} · Clip ${x.n}`;R.label=x.col;R.track=nc.tracks[0].id;
   Object.values(R.k).forEach(ks=>ks.forEach(k=>k.t+=off));
   const f=Math.min(xf,d/2);
   if(f>0&&i>0&&!R.k.op){const o=R.p.op;R.k.op=[{id:uid(),t:cur,v:0,e:0},{id:uid(),t:cur+f,v:o,e:0}]}
   nc.layers.unshift(R);
   cur+=d-(i<cuts.length-1?f:0);
  });
- nc.dur=snapF(Math.max(cur,1/c.fps)); nc.layers.forEach(R=>R.out=Math.min(R.out,nc.dur));
+ nc.dur=snapF(Math.max(cur,1/c.fps)); nc.layers.forEach(R=>R.out=Math.min(R.out,nc.dur));ensureTracks(nc);
  S.comps.push(nc);S.cur=nc.id;U.sel=new Set();U.t=0;U.v0=0;
  refresh();fitTL();toast(`Highlight-Komposition mit ${cuts.length} Clips erstellt (${secs(nc.dur)})`);
 }
@@ -662,7 +683,7 @@ function renderProject(){
 }
 function montageEnd(c){return c.layers.reduce((m,L)=>Math.max(m,L.out),0)}
 function newFolder(name){const c=comp();const nc={id:uid(),name:name||'Ordner '+(S.comps.filter(x=>x.folder).length+1),folder:true,w:c.w,h:c.h,fps:c.fps,dur:60,bg:c.bg,layers:[],cuts:[],cutN:0,wa:null};S.comps.push(nc);return nc}
-function appendToComp(dst,R,srcIn){const end=montageEnd(dst),off=end-srcIn;R.start+=off;R.in+=off;R.out+=off;Object.values(R.k).forEach(ks=>ks.forEach(k=>k.t+=off));dst.layers.unshift(R);if(R.out>dst.dur)dst.dur=Math.ceil(R.out);return off}
+function appendToComp(dst,R,srcIn){const end=montageEnd(dst),off=end-srcIn;R.start+=off;R.in+=off;R.out+=off;Object.values(R.k).forEach(ks=>ks.forEach(k=>k.t+=off));R.track=namedTrack(dst,'Montage').id;dst.layers.unshift(R);ensureTracks(dst);if(R.out>dst.dur)dst.dur=Math.ceil(R.out);return off}
 function moveLayersTo(ids,tid,copy){
  const src=comp(),dst=S.comps.find(c=>c.id===tid);if(!dst||dst===src)return;
  const ls=src.layers.filter(L=>ids.includes(L.id)).sort((a,b)=>a.in-b.in);if(!ls.length)return;
@@ -701,8 +722,8 @@ async function importFiles(files){
 
 /* ---------- timeline ---------- */
 const tracks=$('#tracks'),tx=tracks.getContext('2d'),ruler=$('#ruler'),rx=ruler.getContext('2d');
-function propsOf(L){let ps=PROPS.filter(p=>!p.audio||hasAudio(L));if(L.show==='anim')ps=ps.filter(p=>L.k[p.id]);else if(L.show)ps=ps.filter(p=>p.id===L.show);return ps}
-function buildRows(){const r=[];comp().layers.forEach(L=>{r.push({L});if(L.open)propsOf(L).forEach(p=>r.push({L,p}))});return r}
+function propsOf(L,show){let ps=PROPS.filter(p=>!p.audio||hasAudio(L));if(show==='anim')ps=ps.filter(p=>L.k[p.id]);else if(show)ps=ps.filter(p=>p.id===show);return ps}
+function buildRows(){const c=comp(),r=[];ensureTracks(c).forEach(tr=>{const Ls=trackLayers(c,tr),F=focusLayer(Ls);r.push({tr,Ls,L:F});if(tr.open&&F)propsOf(F,tr.show).forEach(p=>r.push({tr,L:F,p}))});return r}
 function propRow(L,pr){
  const anim=!!L.k[pr.id],v=val(L,pr.id,U.t);
  const ins=pr.vec?[0,1].map(i=>`<input type="number" step="${pr.step}" data-v="${i}" value="${r2(v[i])}" aria-label="${pr.n} ${i?'Y':'X'}">`).join(''):`<input type="number" step="${pr.step}" data-v="-1" value="${r2(v)}" aria-label="${pr.n}">`;
@@ -710,11 +731,13 @@ function propRow(L,pr){
 }
 function renderTL(){
  const c=comp();
- $('#tlLeft').innerHTML=c.layers.map((L,i)=>{
-  const row=`<div class="row lay${U.sel.has(L.id)?' sel':''}" data-l="${L.id}"><button class="tw${L.open?' open':''}" data-a="tw" title="Eigenschaften ein-/ausklappen">${IC.tw}</button><button class="${L.vis?'on':''}" data-a="vis" title="Sichtbar">${IC.eye}</button>${hasAudio(L)?`<button class="${L.mute?'':'on'}" data-a="mute" title="Audio">${IC.spk}</button>`:''}<span class="lab" style="background:${L.label}"></span><span class="num" draggable="true" title="Ziehen zum Umsortieren">${i+1}</span><input class="nm" data-a="name" value="${esc(L.name)}" aria-label="Ebenenname"><button class="ac${L.ac?' on':''}" data-a="ac" title="Auto-Schnitt für diese Ebene">${IC.cut}</button><button class="${L.lock?'on':''}" data-a="lock" title="Sperren">${IC.lock}</button></div>`;
-  return row+(L.open?propsOf(L).map(p=>propRow(L,p)).join(''):'');
+ ensureTracks(c);
+ $('#tlLeft').innerHTML=c.tracks.map((tr,i)=>{
+  const Ls=trackLayers(c,tr),F=focusLayer(Ls),sel=Ls.some(L=>U.sel.has(L.id)),aud=Ls.some(hasAudio),n=Ls.length;
+  const row=`<div class="row lay${sel?' sel':''}" data-tr="${tr.id}"><button class="tw${tr.open?' open':''}" data-a="tw" title="Eigenschaften ein-/ausklappen">${IC.tw}</button><button class="${Ls.every(L=>L.vis)?'on':''}" data-a="vis" title="Sichtbar">${IC.eye}</button>${aud?`<button class="${Ls.every(L=>!L.mute)?'on':''}" data-a="mute" title="Audio">${IC.spk}</button>`:''}<span class="lab" style="background:${F.label}"></span><span class="num" draggable="true" title="Spur ${i+1}${n>1?` · ${n} Clips`:''} – ziehen zum Umsortieren">${i+1}</span><input class="nm" data-a="name" value="${esc(tr.name)}" aria-label="Spurname">${n>1?`<span class="tcn" title="${n} Clips in dieser Spur">${n}</span>`:''}<button class="ac${Ls.every(L=>L.ac)?' on':''}" data-a="ac" title="Auto-Schnitt für diese Spur">${IC.cut}</button><button class="${Ls.every(L=>L.lock)?'on':''}" data-a="lock" title="Sperren">${IC.lock}</button></div>`;
+  return row+(tr.open&&F?propsOf(F,tr.show).map(p=>propRow(F,p)).join(''):'');
  }).join('')||'<div class="row hint" style="padding:0 12px">Leere Komposition – Footage aus dem Projekt hierher ziehen</div>';
- $('#lcount').textContent=c.layers.length?`· ${c.layers.length}`:'';
+ $('#lcount').textContent=c.layers.length?`· ${c.tracks.length}`:'';
  tracks.style.height=Math.max(buildRows().length*ROWH,40)+'px';
  drawTracks();
 }
@@ -751,10 +774,11 @@ function drawTracks(){
  tx.font='500 12px "IBM Plex Sans"';tx.textBaseline='middle';
  rows.forEach((r,i)=>{
   const y=i*ROWH,L=r.L;
-  tx.fillStyle=r.p?'#1b1d21':(U.sel.has(L.id)?'#262a31':'#1f2125');tx.fillRect(0,y,W,ROWH-1);
+  tx.fillStyle=r.p?'#1b1d21':(r.Ls.some(l=>U.sel.has(l.id))?'#262a31':'#1f2125');tx.fillRect(0,y,W,ROWH-1);
   if(!r.p){
+   for(let j=r.Ls.length-1;j>=0;j--){const L=r.Ls[j];
    const fd=finiteDur(L);
-   if(fd!=null){tx.strokeStyle='#ffffff22';tx.setLineDash([3,3]);tx.strokeRect(X(L.start)+.5,y+5.5,fd*U.pps,ROWH-12);tx.setLineDash([])}
+   if(fd!=null&&U.sel.has(L.id)){tx.strokeStyle='#ffffff22';tx.setLineDash([3,3]);tx.strokeRect(X(L.start)+.5,y+5.5,fd*U.pps,ROWH-12);tx.setLineDash([])}
    const x0=X(L.in),x1=X(L.out),sel=U.sel.has(L.id);
    tx.globalAlpha=L.vis?1:.4;
    tx.fillStyle=L.label+(sel?'dd':'88');tx.fillRect(x0,y+4,x1-x0,ROWH-9);
@@ -772,6 +796,7 @@ function drawTracks(){
    });
    if(x1-x0>40){tx.save();tx.beginPath();tx.rect(x0+8,y,x1-x0-16,ROWH);tx.clip();tx.fillStyle='#fff';const lx=Math.max(x0+8,6);const cutHere=c.cuts.some(x=>x.lid===L.id&&X(x.a)<lx+80&&X(x.b)>lx);tx.fillText(L.name,cutHere?lx+24:lx,y+ROWH/2);tx.restore()}
    tx.globalAlpha=1;
+   }
   }else{
    tx.strokeStyle='#ffffff14';tx.beginPath();tx.moveTo(X(L.in),y+ROWH/2+.5);tx.lineTo(X(L.out),y+ROWH/2+.5);tx.stroke();
    const ks=L.k[r.p.id]||[];
@@ -800,16 +825,15 @@ function snapT(t,ex){
 }
 function hitTrack(x,y){
  const rows=buildRows(),i=Math.floor(y/ROWH),r=rows[i]; if(!r)return {};
- const L=r.L;
- if(r.p){const ks=L.k[r.p.id]||[];const k=ks.find(k=>Math.abs(X(k.t)-x)<7);return {r,L,k,kind:k?'key':'prop'}}
- const cuts=comp().cuts.filter(c=>c.lid===L.id);
- for(const c of cuts){if(Math.abs(X(c.a)-x)<5)return {r,L,cut:c,kind:'cutA'};if(Math.abs(X(c.b)-x)<5)return {r,L,cut:c,kind:'cutB'}}
- const x0=X(L.in),x1=X(L.out);
- if(x>=x0-4&&x<=x1+4){
-  if(Math.abs(x-x0)<7)return {r,L,kind:'trimIn'}; if(Math.abs(x-x1)<7)return {r,L,kind:'trimOut'};
-  const cut=cuts.find(c=>x>=X(c.a)&&x<=X(c.b)); return {r,L,kind:'move',cut};
+ if(r.p){const L=r.L,ks=L.k[r.p.id]||[];const k=ks.find(k=>Math.abs(X(k.t)-x)<7);return {r,L,k,kind:k?'key':'prop'}}
+ const c=comp();
+ for(const L of r.Ls){for(const q of c.cuts){if(q.lid!==L.id)continue;if(Math.abs(X(q.a)-x)<5)return {r,L,cut:q,kind:'cutA'};if(Math.abs(X(q.b)-x)<5)return {r,L,cut:q,kind:'cutB'}}}
+ const inside=r.Ls.find(L=>x>=X(L.in)&&x<=X(L.out)),near=inside||r.Ls.find(L=>x>=X(L.in)-4&&x<=X(L.out)+4);
+ if(near){const L=near,x0=X(L.in),x1=X(L.out),w=Math.min(7,(x1-x0)/3);
+  if(Math.abs(x-x0)<Math.max(w,3))return {r,L,kind:'trimIn'}; if(Math.abs(x-x1)<Math.max(w,3))return {r,L,kind:'trimOut'};
+  const cut=c.cuts.find(q=>q.lid===L.id&&x>=X(q.a)&&x<=X(q.b)); return {r,L,kind:'move',cut};
  }
- return {r,L,kind:'empty'};
+ return {r,kind:'empty'};
 }
 tracks.addEventListener('pointermove',e=>{if(DR)return;const h=hitTrack(e.offsetX,e.offsetY);tracks.style.cursor={trimIn:'ew-resize',trimOut:'ew-resize',cutA:'col-resize',cutB:'col-resize',move:'grab',key:'pointer'}[h.kind]||'default'});
 tracks.addEventListener('pointerdown',e=>{
@@ -846,8 +870,12 @@ tracks.addEventListener('pointermove',e=>{
   const di=ni-(o.in+dt),dout=no-(o.out+dt); if(Math.abs(di)>1e-9&&(Math.abs(di)<=Math.abs(dout)||Math.abs(dout)<1e-9))dt+=di;else if(Math.abs(dout)>1e-9)dt+=dout;
   dt=snapF(dt);dt=Math.max(dt,-Math.min(...DR.movers.map(m=>m.o.in)));
   // vertikal: Spur wechseln
-  if(!DR.dropComp){const rows=buildRows(),ri=Math.floor(clamp(e.offsetY,0,rows.length*ROWH-1)/ROWH),tr=rows[ri];
-   if(tr&&tr.L!==L){const ls=c.layers,from=ls.indexOf(L),to=ls.indexOf(tr.L);if(from>-1&&to>-1){ls.splice(from,1);ls.splice(to,0,L);DR.reordered=true;renderTL()}}}
+  if(!DR.dropComp){const rows=buildRows(),y=e.offsetY,cur=trackOf(c,L);let tgt=null;
+   if(y>=rows.length*ROWH+ROWH*.5||y<-ROWH*.5){const others=trackLayers(c,cur).some(l=>!DR.movers.some(m=>m.l===l));if(others)tgt=newTrack(c,y<0?0:c.tracks.length,L.name)}
+   else{const rr=rows[Math.floor(clamp(y,0,rows.length*ROWH-1)/ROWH)];if(rr&&rr.tr!==cur)tgt=rr.tr}
+   if(tgt&&cur){const d=c.tracks.indexOf(tgt)-c.tracks.indexOf(cur),trs=[...c.tracks];
+    DR.movers.forEach(({l})=>{const ti=trs.findIndex(t=>t.id===l.track);l.track=(l===L||trs[ti]===cur?tgt:trs[clamp(ti+d,0,trs.length-1)]).id});
+    DR.reordered=true;renderTL()}}
   // auf einen Ordner im Projekt-Panel gezogen?
   const over=document.elementFromPoint(e.clientX,e.clientY)?.closest('#projList [data-comp]');
   $$('#projList .drop').forEach(x=>x!==over&&x.classList.remove('drop'));
@@ -863,7 +891,7 @@ const endDrag=e=>{if(!DR)return;
  $$('#projList .drop').forEach(x=>x.classList.remove('drop'));
  if(DR.dropComp){const ids=DR.movers.map(m=>m.l.id),snap=DR.snap,tid=DR.dropComp;DR=null;S=JSON.parse(snap);hist.push(snap);fut=[];moveLayersTo(ids,tid,!!(e&&e.altKey));return}if(DR.snap&&DR.moved){hist.push(DR.snap);fut=[];renderSide()}DR=null;tracks.style.cursor='default';renderTL()};
 tracks.addEventListener('pointerup',endDrag);tracks.addEventListener('pointercancel',endDrag);
-tracks.addEventListener('dblclick',e=>{const h=hitTrack(e.offsetX,e.offsetY);if(h.L&&!h.p&&h.kind!=='empty')openClipMenu(h.L,h.cut,e.clientX,e.clientY)});
+tracks.addEventListener('dblclick',e=>{const h=hitTrack(e.offsetX,e.offsetY);if(h.L&&['move','trimIn','trimOut','cutA','cutB'].includes(h.kind))openClipMenu(h.L,h.cut,e.clientX,e.clientY)});
 const ctx=$('#ctx');let CTX=null;
 function closeCtx(){ctx.hidden=true;CTX=null}
 function openClipMenu(L,cut,x,y){
@@ -906,32 +934,40 @@ ruler.addEventListener('pointerup',()=>RD=null);
 /* timeline left column */
 const tlLeft=$('#tlLeft');
 tlLeft.addEventListener('click',e=>{
- const row=e.target.closest('.row');if(!row||!row.dataset.l)return;const L=layer(row.dataset.l);if(!L)return;
- const b=e.target.closest('button[data-a]');
- if(!b){if(row.classList.contains('lay')&&!e.target.closest('input')){if(e.shiftKey||e.ctrlKey||e.metaKey){U.sel.has(L.id)?U.sel.delete(L.id):U.sel.add(L.id)}else U.sel=new Set([L.id]);renderTL();renderSide();reqDraw()}else if(e.target.closest('input.nm')&&!U.sel.has(L.id)){U.sel=new Set([L.id]);renderTL();renderSide();reqDraw()}return}
+ const row=e.target.closest('.row');if(!row)return;
+ if(row.dataset.tr){const c=comp(),tr=c.tracks.find(t=>t.id===row.dataset.tr);if(!tr)return;const Ls=trackLayers(c,tr),ids=Ls.map(L=>L.id);
+  const b=e.target.closest('button[data-a]');
+  if(!b){if(e.target.closest('input')){if(!ids.some(i=>U.sel.has(i))){U.sel=new Set(ids);renderSide();reqDraw();drawTracks()}return}
+   if(e.shiftKey||e.ctrlKey||e.metaKey){const all=ids.every(i=>U.sel.has(i));ids.forEach(i=>all?U.sel.delete(i):U.sel.add(i))}else U.sel=new Set(ids);renderTL();renderSide();reqDraw();return}
+  const a=b.dataset.a;
+  if(a==='tw'){tr.open=!tr.open;tr.show=null;renderTL();return}
+  commit();
+  if(a==='vis'){const v=!Ls.every(L=>L.vis);Ls.forEach(L=>L.vis=v)}
+  else if(a==='mute'){const m=Ls.every(L=>!L.mute);Ls.forEach(L=>L.mute=m)}
+  else if(a==='lock'){const v=!Ls.every(L=>L.lock);Ls.forEach(L=>L.lock=v)}
+  else if(a==='ac'){const v=!Ls.every(L=>L.ac);Ls.forEach(L=>L.ac=v);toast(v?`Auto-Schnitt aktiv für „${tr.name}“`:`Auto-Schnitt aus für „${tr.name}“`)}
+  renderTL();renderSide();reqDraw();return}
+ if(!row.dataset.l)return;const L=layer(row.dataset.l);if(!L)return;
+ const b=e.target.closest('button[data-a]');if(!b)return;
  const a=b.dataset.a,pid=row.dataset.p;
- if(a==='tw'){L.open=!L.open;L.show=null;renderTL();return}
  commit();
- if(a==='vis')L.vis=!L.vis;
- else if(a==='mute')L.mute=!L.mute;
- else if(a==='lock')L.lock=!L.lock;
- else if(a==='ac'){L.ac=!L.ac;toast(L.ac?`Auto-Schnitt aktiv für „${L.name}“`:`Auto-Schnitt aus für „${L.name}“`)}
- else if(a==='sw'){if(L.k[pid]){L.p[pid]=cp(val(L,pid,U.t));delete L.k[pid]}else L.k[pid]=[{id:uid(),t:snapF(U.t),v:cp(L.p[pid]),e:0}]}
+ if(a==='sw'){if(L.k[pid]){L.p[pid]=cp(val(L,pid,U.t));delete L.k[pid]}else L.k[pid]=[{id:uid(),t:snapF(U.t),v:cp(L.p[pid]),e:0}]}
  else if(a==='kadd'){if(!L.k[pid])L.k[pid]=[{id:uid(),t:snapF(U.t),v:cp(L.p[pid]),e:0}];else{const k=keyAt(L,pid,U.t);if(k){L.k[pid]=L.k[pid].filter(x=>x!==k);if(!L.k[pid].length){L.p[pid]=cp(k.v);delete L.k[pid]}}else setVal(L,pid,cp(val(L,pid,U.t)),U.t)}}
  else if(a==='kprev'||a==='knext'){hist.pop();const ks=(L.k[pid]||[]).map(k=>k.t);const n=a==='kprev'?ks.filter(t=>t<U.t-1e-6).pop():ks.find(t=>t>U.t+1e-6);if(n!=null)seek(n);return}
  renderTL();renderSide();reqDraw();
 });
 tlLeft.addEventListener('input',e=>{
- const i=e.target;const row=i.closest('.row');if(!row)return;const L=layer(row.dataset.l);if(!L)return;
- if(i.dataset.a==='name'){L.name=i.value;renderSide();drawTracks();return}
+ const i=e.target;const row=i.closest('.row');if(!row)return;
+ if(row.dataset.tr){const c=comp(),tr=c.tracks.find(t=>t.id===row.dataset.tr);if(tr&&i.dataset.a==='name'){tr.name=i.value;const Ls=trackLayers(c,tr);if(Ls.length===1)Ls[0].name=i.value;renderSide();drawTracks()}return}
+ const L=layer(row.dataset.l);if(!L)return;
  if(i.dataset.v!=null){const pid=row.dataset.p,n=parseFloat(i.value);if(isNaN(n))return;let v=cp(val(L,pid,U.t));if(+i.dataset.v<0)v=n;else v[+i.dataset.v]=n;setVal(L,pid,v,U.t);reqDraw()}
 });
 tlLeft.addEventListener('change',e=>{if(e.target.matches('input'))drawTracks()});
 let dragLayer=null;
-tlLeft.addEventListener('dragstart',e=>{const n=e.target.closest('.num');if(!n)return;dragLayer=n.closest('.row').dataset.l;e.dataTransfer.setData('text/x-layer',dragLayer);e.dataTransfer.effectAllowed='move'});
+tlLeft.addEventListener('dragstart',e=>{const n=e.target.closest('.num');if(!n)return;dragLayer=n.closest('.row').dataset.tr;e.dataTransfer.setData('text/x-layer','tr:'+dragLayer);e.dataTransfer.effectAllowed='move'});
 tlLeft.addEventListener('dragover',e=>{if(!dragLayer)return;const r=e.target.closest('.row.lay');$$('.drag-over').forEach(x=>x.classList.remove('drag-over'));if(r){e.preventDefault();r.classList.add('drag-over')}});
 tlLeft.addEventListener('drop',e=>{if(!dragLayer)return;e.preventDefault();e.stopPropagation();const r=e.target.closest('.row.lay');const c=comp();
- if(r&&r.dataset.l!==dragLayer){commit();const L=layer(dragLayer);c.layers.splice(c.layers.indexOf(L),1);const tgt=layer(r.dataset.l);c.layers.splice(c.layers.indexOf(tgt),0,L)}
+ if(r&&r.dataset.tr&&r.dataset.tr!==dragLayer){commit();const tr=c.tracks.find(t=>t.id===dragLayer),tg=c.tracks.find(t=>t.id===r.dataset.tr);if(tr&&tg){c.tracks.splice(c.tracks.indexOf(tr),1);c.tracks.splice(c.tracks.indexOf(tg),0,tr);ensureTracks(c)}}
  dragLayer=null;renderTL();reqDraw()});
 tlLeft.addEventListener('dragend',()=>{dragLayer=null;$$('.drag-over').forEach(x=>x.classList.remove('drag-over'))});
 
@@ -1062,9 +1098,10 @@ side.addEventListener('click',e=>{
  else if(a==='keep'){keepOnlyCuts();toast('Nur die Clips wurden behalten')}
  else if(a==='clear'){c.cuts=[];c.cutN=0}
  else{const L=layer([...U.sel][0]);if(!L){hist.pop();return}const i=c.layers.indexOf(L);
-  if(a==='lfwd'&&i>0){c.layers.splice(i,1);c.layers.splice(i-1,0,L)}
-  else if(a==='lback'&&i<c.layers.length-1){c.layers.splice(i,1);c.layers.splice(i+1,0,L)}
-  else if(a==='ldup'){const R=cloneLayer(L);R.name+=' Kopie';c.layers.splice(i,0,R);U.sel=new Set([R.id])}
+  ensureTracks(c);const tr=trackOf(c,L),ti=c.tracks.indexOf(tr);
+  if(a==='lfwd'&&ti>0){c.tracks.splice(ti,1);c.tracks.splice(ti-1,0,tr);ensureTracks(c)}
+  else if(a==='lback'&&ti<c.tracks.length-1){c.tracks.splice(ti,1);c.tracks.splice(ti+1,0,tr);ensureTracks(c)}
+  else if(a==='ldup'){const R=cloneLayer(L);R.name+=' Kopie';R.track=newTrack(c,ti,R.name).id;c.layers.splice(i,0,R);U.sel=new Set([R.id])}
   else if(a==='ldel'){delLayers()}
   else if(a==='fxreset')FX.forEach(f=>L.fx[f.id]=f.def);
   else if(a==='tedit'){hist.pop();textDialog(L);return}
@@ -1191,7 +1228,7 @@ document.addEventListener('keydown',e=>{
   case '-':zoomTo(U.pps/1.4,X(U.t));break;
   case '#':fitTL();break;
   default:
-   if(SHORT[k]&&sel.length){sel.forEach(L=>{const pv=SHORT[k];if(L.open&&L.show===pv){L.open=false;L.show=null}else{L.open=true;L.show=pv}});renderTL()}
+   if(SHORT[k]&&sel.length){ensureTracks(c);new Set(sel.map(L=>trackOf(c,L))).forEach(tr=>{if(!tr)return;const pv=SHORT[k];if(tr.open&&tr.show===pv){tr.open=false;tr.show=null}else{tr.open=true;tr.show=pv}});renderTL()}
  }
 });
 function shiftLayer(L,dt){const c=comp();L.start+=dt;L.in+=dt;L.out+=dt;Object.values(L.k).forEach(ks=>ks.forEach(k=>k.t+=dt));c.cuts.forEach(x=>{if(x.lid===L.id){x.a+=dt;x.b+=dt;x.t+=dt}})}
@@ -1204,7 +1241,7 @@ $('#bLoop').onclick=()=>{U.loop=!U.loop;setPlayBtn()};
 $('#chips').onclick=e=>{const b=e.target.closest('[data-pid]');if(b)autoCut(preset(b.dataset.pid))};
 const lastAct={};
 function act(n,fn){const now=performance.now();if(now-(lastAct[n]||0)<150)return;lastAct[n]=now;fn()}
-function dupSel(){const c=comp();if(!U.sel.size)return;commit();const ns=new Set();c.layers.filter(L=>U.sel.has(L.id)).forEach(L=>{const R=cloneLayer(L);R.name+=' Kopie';c.layers.splice(c.layers.indexOf(L),0,R);ns.add(R.id)});U.sel=ns;refresh()}
+function dupSel(){const c=comp();if(!U.sel.size)return;commit();ensureTracks(c);const ns=new Set(),nt=new Map();c.layers.filter(L=>U.sel.has(L.id)).forEach(L=>{const R=cloneLayer(L);R.name+=' Kopie';const tr=trackOf(c,L);if(!nt.has(tr))nt.set(tr,newTrack(c,c.tracks.indexOf(tr),tr.name+' Kopie'));R.track=nt.get(tr).id;c.layers.splice(c.layers.indexOf(L),0,R);ns.add(R.id)});U.sel=ns;refresh()}
 function selAll(){U.sel=new Set(comp().layers.map(L=>L.id));renderTL();renderSide();reqDraw()}
 $('#bUndo').onclick=undo;$('#bRedo').onclick=redo;$('#bKeys').onclick=keysDialog;$('#bRender').onclick=renderDialog;
 $('#bNewComp').onclick=()=>{const c=comp();compDialog({name:'Komp '+(S.comps.length+1),w:c.w,h:c.h,fps:c.fps,dur:Math.max(300,c.dur),bg:'#101114'},true)};
@@ -1224,10 +1261,11 @@ function placeText(L,pos){
  const x=pos.endsWith('links')?mx+hw:c.w/2;
  L.p.pos=[Math.round(x),Math.round(y)];
 }
+function textTrack(c,fresh){ensureTracks(c);const isTxt=t=>{const Ls=trackLayers(c,t);return Ls.length&&Ls.every(L=>L.kind==='text')};const ex=fresh?null:c.tracks.find(isTxt);if(ex)return ex;const n=c.tracks.filter(t=>/^Text( \d+)?$/.test(t.name)).length;return newTrack(c,0,n?'Text '+(n+1):'Text')}
 function textDialog(L0){
  const isNew=!L0,snap=JSON.stringify(S),c=comp();let L=L0;
  if(isNew){const p=TPRE.titel;L=mkLayer('text',{name:'Text',start:snapF(U.t),text:{str:p.str,size:p.size,color:p.color,font:p.font,weight:p.weight,align:p.align,stroke:0,strokeColor:'#000000',box:false,boxColor:'#000000',boxOpacity:60}});
-  L.out=Math.min(L.in+5,Math.max(L.in+5,c.dur));L.fx.shadow=p.shadow;c.layers.unshift(L);U.sel=new Set([L.id]);L._pos='mitte';placeText(L,'mitte');refresh()}
+  L.out=Math.min(L.in+5,Math.max(L.in+5,c.dur));L.fx.shadow=p.shadow;L.track=textTrack(c,false).id;c.layers.unshift(L);U.sel=new Set([L.id]);L._pos='mitte';placeText(L,'mitte');refresh()}
  const T=L.text,id=L.id;
  const opt=(arr,v)=>arr.map(([k,n])=>`<option value="${k}"${k===v?' selected':''}>${n}</option>`).join('');
  dialog(`<h2>${isNew?'Text hinzufügen':'Text bearbeiten'}</h2>
@@ -1241,12 +1279,14 @@ function textDialog(L0){
   <div class="f"><span>Schatten</span><span class="in"><input id="tSh" type="range" min="0" max="60" value="${L.fx.shadow||0}" style="flex:1;accent-color:var(--ac)"></span></div>
   <div class="f"><span>Position</span><select id="tPo">${opt(TPOS,isNew?'mitte':'frei')}</select></div>
   <div class="f"><span>Dauer</span><span class="in"><input id="tD" type="number" min="0.1" step="0.5" value="${r2(L.out-L.in)}"> s ab ${tc(L.in)}</span></div>
+  ${isNew?`<div class="f"><span>Ebene</span><label class="in"><input id="tNT" type="checkbox"> Neue Textebene anlegen</label></div>`:''}
   <div class="f"><span>Blende</span><label class="in"><input id="tFa" type="checkbox"${isNew||L.k.op?' checked':''}${!isNew&&L.k.op?' disabled':''}> sanft ein- und ausblenden</label></div>
   <p class="hint">Die Vorschau zeigt Änderungen sofort. Später bearbeiten: Doppelklick auf den Text im Bild.</p>`,
  [{t:'Abbrechen',fn:()=>{restore()}},{t:isNew?'Hinzufügen':'Übernehmen',pri:1,fn:()=>{
   const l=layer(id);if(!l)return;
   if($('#tFa').checked&&!$('#tFa').disabled&&!l.k.op){const f=Math.min(0.5,(l.out-l.in)/3),o=l.p.op;l.k.op=[{id:uid(),t:l.in,v:0,e:1},{id:uid(),t:l.in+f,v:o,e:1},{id:uid(),t:l.out-f,v:o,e:1},{id:uid(),t:l.out,v:0,e:1}]}
   const ln=l.text.str.split('\n')[0].trim();if(isNew||l.name==='Text')l.name=ln?ln.slice(0,40):'Text';
+  if(isNew&&$('#tNT')&&$('#tNT').checked){const cc=comp(),old=trackOf(cc,l);if(old&&trackLayers(cc,old).length>1)l.track=textTrack(cc,true).id;ensureTracks(cc)}
   hist.push(snap);fut=[];refresh();if(l.k.op&&U.t<l.in+0.5)seek(Math.min(l.out-1/fps(),l.in+0.5));toast(isNew?'Text hinzugefügt':'Text geändert')}}],
  {side:true,cancel:()=>restore()});
  function restore(){S=JSON.parse(snap);cleanSel();refresh()}
@@ -1260,7 +1300,7 @@ function textDialog(L0){
   placeText(l,$('#tPo').value);document.fonts&&document.fonts.load(tFont(t)).then(reqDraw).catch(()=>{});
   drawTracks();reqDraw();
  }
- box.oninput=e=>{if(e.target.id!=='tP')apply()};
+ box.oninput=e=>{if(e.target.id!=='tP'&&e.target.id!=='tNT')apply()};
  const tp=$('#tP');if(tp)tp.onchange=()=>{const p=TPRE[tp.value];$('#tS').value=p.str;$('#tF').value=p.font;$('#tZ').value=p.size;$('#tW').value=String(p.weight);$('#tI').checked=!!p.italic;$('#tC').value=p.color;$('#tA').value=p.align;$('#tK').value=p.stroke||0;$('#tKC').value=p.strokeColor||'#000000';$('#tB').checked=!!p.box;$('#tBC').value=p.boxColor||'#000000';$('#tBO').value=p.boxOpacity??60;$('#tSh').value=p.shadow||0;$('#tPo').value=p.pos;apply()};
  setTimeout(()=>{const ta=$('#tS');ta.focus();ta.select()},40);
 }
@@ -1289,7 +1329,7 @@ projList.addEventListener('dragleave',e=>{if(!projList.contains(e.relatedTarget)
 projList.addEventListener('drop',e=>{const it=e.target.closest('[data-comp]');$$('#projList .drop').forEach(x=>x.classList.remove('drop'));if(!it)return;
  const lid=e.dataTransfer.getData('text/x-layer'),cid=e.dataTransfer.getData('text/x-cut');if(!lid&&!cid)return;
  e.preventDefault();e.stopPropagation();dragLayer=null;commit();
- if(lid){const ids=U.sel.has(lid)?[...U.sel]:[lid];moveLayersTo(ids,it.dataset.comp,e.altKey)}else cutTo(cid,it.dataset.comp)});
+ if(lid){let ids;if(lid.startsWith('tr:')){const c=comp(),tr=c.tracks.find(t=>t.id===lid.slice(3));const Ls=tr?trackLayers(c,tr):[];const sl=Ls.filter(L=>U.sel.has(L.id));ids=(sl.length?sl:Ls).map(L=>L.id)}else ids=U.sel.has(lid)?[...U.sel]:[lid];moveLayersTo(ids,it.dataset.comp,e.altKey)}else cutTo(cid,it.dataset.comp)});
 $('#projList').addEventListener('dragstart',e=>{const m=e.target.closest('[data-mid]');if(m)e.dataTransfer.setData('text/x-media',m.dataset.mid)});
 document.addEventListener('dragover',e=>{if(!dragLayer)e.preventDefault()});
 document.addEventListener('drop',async e=>{
