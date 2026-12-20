@@ -21,9 +21,20 @@ jobs:
       - name: Version lesen
         id: v
         run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
-      - run: npm run dist
+      - name: Spotlight aus (verhindert blockierte DMG-Volumes)
+        run: sudo mdutil -a -i off || true
+      - name: DMGs bauen
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          for i in 1 2 3; do
+            npm run dist && exit 0
+            echo "Versuch $i fehlgeschlagen, neuer Versuch…"
+            hdiutil info | grep -o '/Volumes/MotionCut[^\t]*' | while read -r v; do hdiutil detach -force "$v" || true; done
+            rm -rf dist
+            sleep 10
+          done
+          exit 1
       - uses: actions/upload-artifact@v4
         with:
           name: MotionCut-dmg
