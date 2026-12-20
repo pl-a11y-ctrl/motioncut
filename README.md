@@ -34,3 +34,7 @@ Keine Installation nötig: `index.html` in einem aktuellen Browser (Chrome, Edge
 
 Leertaste abspielen · ←/→ Bild · J/K Keyframe · I/O In/Out · B/N Arbeitsbereich · Alt+[ / Alt+] trimmen ·
 Strg+Umschalt+D teilen · P S R T A U Eigenschaften · F9 Easy Ease · Strg+Z rückgängig
+
+## Online
+
+Über GitHub Pages: https://pl-a11y-ctrl.github.io/motioncut/
