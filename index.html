@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MotionCut</title>
-<script type="application/json" id="claude-artifacts-manifest">{"permissions": []}</script>
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
 <meta name="claude:search" content="MotionCut ist ein Compositing- und Videoschnittprogramm im Browser im Stil von After Effects: Kompositionen, Ebenen-Timeline, Keyframes, Effekte, Mischmodi und Rendern als Video. Besonderheit ist der Auto-Schnitt: Während der Wiedergabe setzt ein Hotkey einen Clip mit festgelegter Laufzeit vor und nach dem Abspielkopf, pro Ebene einstellbar, mit Schnittliste, EDL-Export und automatischer Highlight-Komposition. Dunkle Profi-Oberfläche mit Projekt-, Viewer-, Eigenschaften- und Timeline-Panel.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -35,6 +35,9 @@ h2{font-size:13px;font-weight:600;margin:0;color:var(--dim)}
 #top .sp{flex:1}
 #top label.btn{background:var(--p3);border:1px solid var(--ln);border-radius:5px;padding:5px 10px;cursor:pointer}
 #top label.btn:hover{background:#363b43}
+#saveState{background:transparent;border-color:transparent;color:var(--dim)}
+#saveState.busy{color:#ffd166}
+#bStore{border-color:var(--ac);color:var(--ac)}
 html.app #top{padding-left:84px;app-region:drag;-webkit-app-region:drag}
 html.app #top>*{app-region:no-drag;-webkit-app-region:no-drag}
 html.app #top .sp{app-region:drag;-webkit-app-region:drag}
@@ -188,6 +191,8 @@ video.prev{width:100%;border-radius:6px;background:#000;margin-top:10px}
   <button id="bUndo" title="Rückgängig (Strg+Z)">Rückgängig</button>
   <button id="bRedo" title="Wiederholen (Strg+Umschalt+Z)">Wiederholen</button>
   <span class="sp"></span>
+  <button id="bStore" hidden title="Videos und Projekt dauerhaft im Ordner Filme/MotionCut speichern">Speichern auf dem Mac aktivieren</button>
+  <button id="saveState" class="ghost" hidden title="Projektordner im Finder öffnen"></button>
   <button id="bInstall" hidden>Als Mac-App installieren</button>
   <button id="bKeys">Tastenkürzel</button>
   <button id="bRender" class="pri">Rendern</button>
@@ -296,7 +301,7 @@ const RESERVED=new Set([' ','j','k','i','o','b','n','p','s','r','t','a','u','+',
 /* ---------- state ---------- */
 let S, hist=[], fut=[], PEND=null;
 const U={t:0,playing:false,sel:new Set(),selKeys:new Set(),selCut:null,pps:40,v0:0,res:1,loop:true,snap:true,tab:'ac',selMedia:null,playRange:null,recRange:null,keyWait:null};
-const EL=new Map(), IMGS=new Map();
+const EL=new Map(), IMGS=new Map(), FILES=new Map();
 let AX=null, REC=null, DL=null;
 
 function freshState(){
@@ -606,7 +611,7 @@ async function importFiles(files){
    if(kind==='image'){const im=new Image();im.src=url;await im.decode();m.w=im.naturalWidth;m.h=im.naturalHeight;IMGS.set(m.id,im);im.onload=reqDraw}
    else{const e=document.createElement(kind);e.preload='metadata';e.src=url;await new Promise((res,rej)=>{e.onloadedmetadata=res;e.onerror=rej;setTimeout(res,8000)});m.dur=isFinite(e.duration)?e.duration:60;m.w=e.videoWidth||0;m.h=e.videoHeight||0}
   }catch(err){toast(`${f.name} konnte nicht gelesen werden`);continue}
-  S.media.push(m);ids.push(m.id);
+  m.type=f.type;S.media.push(m);ids.push(m.id);FILES.set(m.id,f);window.__mcStore?.saveMedia(m.id);
  }
  renderProject(); if(ids.length)toast(`${ids.length} Datei${ids.length>1?'en':''} importiert`);
  return ids;
@@ -1001,7 +1006,8 @@ async function startRec(all){
  recChunks=[];REC.ondataavailable=e=>{if(e.data.size)recChunks.push(e.data)};
  REC.onstop=()=>{recBlob=new Blob(recChunks,{type:recMime.split(';')[0]});const url=URL.createObjectURL(recBlob);const ext=recMime.includes('mp4')?'mp4':'webm';
   const o=$('#rOut');if(o){o.innerHTML=`<video class="prev" controls src="${url}"></video><div class="btns">${DL?`<button class="pri" id="rSave">Video speichern (.${ext})</button>`:'<span class="hint">Rechtsklick auf die Vorschau → „Video speichern unter…“</span>'}</div>`;
-   const sb=$('#rSave');if(sb)sb.onclick=()=>saveFile(`${comp().name}.${ext}`,recBlob)}
+   const sb=$('#rSave');if(sb)sb.onclick=()=>saveFile(`${comp().name}.${ext}`,recBlob);
+   const st=window.__mcStore;if(st&&st.ready()){const bt=document.createElement('button');bt.className='pri';bt.textContent='In Filme/MotionCut/Exporte sichern';o.querySelector('.btns').prepend(bt);const blob=recBlob,nm=comp().name;bt.onclick=()=>st.saveExport(blob,`${nm}.${ext}`)}}
   $('#rS')&&($('#rS').textContent=`Fertig · ${(recBlob.size/1048576).toFixed(1)} MB`);REC=null};
  U.recRange=[a,b];U.t=a;syncMedia();drawAll();$('#rS').textContent='Bereite vor…';
  await new Promise(r=>setTimeout(r,400));
@@ -1107,6 +1113,7 @@ function refresh(){cleanSel();renderProject();renderTL();renderSide();sizeViewer
 
 /* ---------- boot ---------- */
 function start(d){
+ if(U.external)return;
  freshState();
  if(d&&d.S&&d.S.comps){S=d.S;S.media.forEach(m=>{if(m.kind!=='gen')m.missing=true});U.t=d.t||0}
  refresh();fitTL();
@@ -1116,7 +1123,10 @@ function start(d){
 }
 window.__mc={act,undo,redo,splitSel,dupSel,selAll,fitTL,toggle,
  importDlg:()=>$('#file').click(),newComp:()=>$('#bNewComp').click(),compSet:()=>compDialog(comp(),false),render:renderDialog,keys:keysDialog,text:()=>$('#bText').click(),solid:()=>$('#bSolid').click(),
- zoomIn:()=>zoomTo(U.pps*1.4,X(U.t)),zoomOut:()=>zoomTo(U.pps/1.4,X(U.t))};
+ zoomIn:()=>zoomTo(U.pps*1.4,X(U.t)),zoomOut:()=>zoomTo(U.pps/1.4,X(U.t)),
+ getS:()=>S,FILES,IMGS,toast,dialog,
+ setS:(s,keepView)=>{U.external=true;stop();S=s;U.sel=new Set();U.selKeys.clear();U.selCut=null;U.t=clamp(U.t,0,comp().dur);EL.forEach(e=>{e.pause();e.removeAttribute('src')});EL.clear();refresh();fitTL()},
+ rerender:()=>{renderProject();reqDraw()}};
 const H=window.claude&&window.claude.hot;
 if(H){H.snapshot(()=>({S,t:U.t}));H.ready(start)}else start(null);
 try{window.claude?.use?.('downloads').then(d=>{DL=d;if(d&&U.tab==='ac')renderSide()}).catch(()=>{})}catch(e){}
@@ -1136,7 +1146,26 @@ function drawIcon(){
  return c.toDataURL('image/png');
 }
 let desktop=null;
-try{desktop=await window.claude?.use?.('desktop')}catch(e){}
+function nativeDesktop(n){
+ const handlers=new Map();n.onMenu(id=>{const f=handlers.get(id);if(f)f()});
+ const ser=t=>t.map(i=>{const o={};for(const k of ['label','role','type','accelerator','enabled','checked'])if(i[k]!=null)o[k]=i[k];if(i.click){const id='m'+handlers.size;handlers.set(id,i.click);o.id=id}if(i.submenu)o.submenu=ser(i.submenu);return o});
+ const f=(op)=>(...a)=>n.fs(op,...a);
+ return {native:true,
+  window:{setOptions:async()=>({applied:'now'})},
+  Menu:{setApplicationMenu:async t=>n.setMenu(ser(t))},
+  app:{dock:{setIcon:async()=>({written:false})}},
+  permissions:{state:async()=>'granted',request:async()=>({'full-access':'granted'}),manage:async()=>{}},
+  fs:{readFile:f('readFile'),writeFile:f('writeFile'),appendFile:f('appendFile'),readdir:f('readdir'),exists:f('exists'),mkdir:f('mkdir'),rm:f('rm'),rename:f('rename')},
+  os:{homedir:()=>n.homedir(),tmpdir:()=>n.tmpdir()},
+  childProcess:{exec:c=>n.exec(c)},
+  shell:{openPath:p=>n.openPath(p),showItemInFolder:p=>n.showItem(p)}};
+}
+if(window.mcNative)desktop=nativeDesktop(window.mcNative);
+else{
+ for(let i=0;i<50&&!window.claude?.use;i++)await new Promise(r=>setTimeout(r,100));
+ try{desktop=await window.claude?.use?.('desktop')}catch(e){}
+}
+const $=s=>document.getElementById(s);
 if(desktop&&desktop.window&&desktop.Menu){
  document.documentElement.classList.add('app');
  desktop.app.dock.setIcon(drawIcon()).catch(()=>{});
@@ -1148,6 +1177,9 @@ if(desktop&&desktop.window&&desktop.Menu){
    {label:'Importieren…',accelerator:'CmdOrCtrl+I',click:()=>mc.importDlg()},
    {label:'Neue Komposition…',accelerator:'CmdOrCtrl+N',click:()=>mc.newComp()},
    {label:'Kompositionseinstellungen…',accelerator:'CmdOrCtrl+K',click:()=>mc.compSet()},
+   {type:'separator'},
+   {label:'Jetzt speichern',accelerator:'CmdOrCtrl+S',click:()=>store.saveNow()},
+   {label:'Projektordner im Finder zeigen',click:()=>store.reveal()},
    {type:'separator'},
    {label:'Rendern…',accelerator:'CmdOrCtrl+M',click:()=>mc.render()}]},
   {label:'Bearbeiten',submenu:[
@@ -1168,16 +1200,110 @@ if(desktop&&desktop.window&&desktop.Menu){
    {type:'separator'},{role:'togglefullscreen'}]},
   {label:'Hilfe',submenu:[{label:'Tastenkürzel',click:()=>mc.keys()}]}
  ]).catch(()=>{});
-}else if(desktop&&desktop.install){
- const b=document.getElementById('bInstall');
+
+ /* ---- dauerhafte Speicherung in ~/Movies/MotionCut ---- */
+ const fs=desktop.fs;
+ const ROOT='~/Movies/MotionCut',MED=ROOT+'/Medien',EXP=ROOT+'/Exporte',PJ=ROOT+'/Projekt.motioncut.json';
+ const CH=16*1024*1024;
+ let ready=false,last='',busy=0,pend=new Set(),home='';
+ const st=$('saveState');
+ const status=(t,b)=>{st.hidden=false;st.textContent=t;st.classList.toggle('busy',!!b)};
+ const q=x=>"'"+String(x).replace(/'/g,"'\\''")+"'";
+ const abs=p=>p.replace(/^~/,home);
+ const safe=n=>n.replace(/[\/\\:*?"<>|]+/g,'_').slice(0,120);
+ async function writeBlob(path,blob){
+  for(let i=0;i===0||i<blob.size;i+=CH){const u=new Uint8Array(await blob.slice(i,i+CH).arrayBuffer());if(i===0)await fs.writeFile(path,u);else await fs.appendFile(path,u);if(!blob.size)break}
+ }
+ async function readBlob(path,type){
+  try{return new Blob([await fs.readFile(path)],{type})}
+  catch(e){
+   if(!/^EFBIG/.test(e.message||''))throw e;
+   const tmp=(await desktop.os.tmpdir())+'/motioncut-'+Date.now();await fs.mkdir(tmp,{recursive:true});
+   try{const r=await desktop.childProcess.exec(`split -b 16m ${q(abs(path))} ${q(tmp+'/c_')}`);if(r.code)throw new Error('split fehlgeschlagen');
+    const names=(await fs.readdir(tmp)).map(d=>d.name).sort();const parts=[];for(const n of names)parts.push(await fs.readFile(tmp+'/'+n));
+    return new Blob(parts,{type})}
+   finally{fs.rm(tmp,{recursive:true,force:true}).catch(()=>{})}
+  }
+ }
+ function snapshot(){const d=JSON.parse(JSON.stringify(mc.getS()));d.media.forEach(m=>{delete m.url;delete m.missing});return JSON.stringify({app:'MotionCut',v:1,S:d})}
+ async function saveProject(force){
+  if(!ready||busy)return;const j=snapshot();if(j===last&&!force)return;
+  try{await fs.writeFile(PJ+'.tmp',j,'utf8');await fs.rename(PJ+'.tmp',PJ);last=j;status('Gespeichert')}
+  catch(e){status('Speichern fehlgeschlagen');mc.toast('Projekt konnte nicht gespeichert werden: '+(e.message||e))}
+ }
+ async function saveMedia(id){
+  if(!ready){pend.add(id);return}
+  const S=mc.getS(),m=S.media.find(x=>x.id===id),f=mc.FILES.get(id);if(!m||!f||m.file)return;
+  const ext=(f.name.match(/\.[a-z0-9]{1,5}$/i)||[''])[0].toLowerCase();
+  const name=id+ext;busy++;status(`Speichere „${m.name}“…`,1);
+  try{await writeBlob(MED+'/'+name,f);m.file=name;mc.toast(`„${m.name}“ in Filme/MotionCut gespeichert`)}
+  catch(e){mc.toast(`„${m.name}“ konnte nicht gespeichert werden: ${e.message||e}`)}
+  finally{busy--;}
+  await saveProject(true);
+ }
+ async function loadProject(){
+  const d=JSON.parse(await fs.readFile(PJ,'utf8'));if(!d||!d.S||!d.S.comps)throw new Error('Ungültige Projektdatei');
+  const ms=d.S.media.filter(m=>m.kind!=='gen');let i=0,miss=0;
+  for(const m of d.S.media){
+   if(m.kind==='gen')continue;i++;status(`Lade Medien ${i}/${ms.length}…`,1);
+   if(m.dur===null)m.dur=Infinity;
+   try{if(!m.file)throw 0;const blob=await readBlob(MED+'/'+m.file,m.type||'');m.url=URL.createObjectURL(blob);
+    if(m.kind==='image'){const im=new Image();im.src=m.url;await im.decode();mc.IMGS.set(m.id,im)}}
+   catch(e){m.missing=true;miss++}
+  }
+  d.S.media.forEach(m=>{if(m.dur===null)m.dur=Infinity});
+  mc.setS(d.S);last=snapshot();
+  status('Gespeichert');mc.toast(`Projekt geladen${ms.length?` · ${ms.length-miss} Medien`:''}${miss?` · ${miss} fehlen`:''}`);
+ }
+ async function init(){
+  try{
+   home=await desktop.os.homedir();
+   await fs.mkdir(MED,{recursive:true});await fs.mkdir(EXP,{recursive:true});
+   $('bStore').hidden=true;status('Lade…',1);
+   const S=mc.getS(),userMedia=S.media.some(m=>m.kind!=='gen');
+   if(await fs.exists(PJ)&&!userMedia){await loadProject();ready=true}
+   else{ready=true;for(const id of [...pend,...S.media.filter(m=>m.kind!=='gen'&&!m.file).map(m=>m.id)])await saveMedia(id);pend.clear();await saveProject(true)}
+   setInterval(()=>saveProject(false),2000);
+   addEventListener('beforeunload',()=>{if(ready){try{fs.writeFile(PJ,snapshot(),'utf8')}catch(e){}}});
+  }catch(e){status('Speichern nicht verfügbar');mc.toast('Projektordner nicht verfügbar: '+(e.message||e))}
+ }
+ const store={ready:()=>ready,saveMedia,
+  saveNow:()=>ready?saveProject(true).then(()=>mc.toast('Projekt gespeichert')):enable(),
+  reveal:()=>ready?desktop.shell.openPath(abs(ROOT)).catch(()=>{}):enable(),
+  async saveExport(blob,name){
+   let p=EXP+'/'+safe(name),n=1;const base=p.replace(/(\.[^.]+)$/,'');const ext=(p.match(/\.[^.]+$/)||[''])[0];
+   while(await fs.exists(p))p=`${base} ${++n}${ext}`;
+   busy++;status('Speichere Export…',1);
+   try{await writeBlob(p,blob);status('Gespeichert');desktop.shell.showItemInFolder(abs(p)).catch(()=>{});mc.toast('Export gespeichert: '+p.replace(ROOT,'Filme/MotionCut'))}
+   catch(e){mc.toast('Export konnte nicht gespeichert werden: '+(e.message||e))}finally{busy--}
+  }};
+ window.__mcStore=store;
+ st.onclick=()=>store.reveal();
+ async function enable(){
+  try{
+   const s=await desktop.permissions.state('full-access');
+   if(s==='denied'){await desktop.permissions.manage();if(await desktop.permissions.state('full-access')==='granted')init();return}
+   if(s==='unavailable'){mc.toast('Dateizugriff ist für diese App nicht verfügbar.');return}
+   const r=await desktop.permissions.request(['full-access']);
+   if(r['full-access']==='granted')init();else mc.toast('Ohne Dateizugriff bleiben Videos nur bis zum Schließen erhalten.');
+  }catch(e){mc.toast('Dateizugriff nicht möglich: '+(e.message||e))}
+ }
+ $('bStore').onclick=enable;
+ try{const s=await desktop.permissions.state('full-access');if(s==='granted')init();else{$('bStore').hidden=false;if(s==='denied')$('bStore').textContent='Dateizugriff erlauben'}}
+ catch(e){$('bStore').hidden=false}
+}else{
+ const b=$('bInstall');
+ const inst=desktop&&desktop.install;
+ const explain=()=>mc.dialog(`<h2>Als Mac-App installieren</h2><p>Das geht nur in der <b>Claude-Desktop-App</b> auf dem Mac, nicht im Browser.</p><ol><li>Claude-Desktop-App öffnen und auf die neueste Version aktualisieren.</li><li>Dieses Artifact dort öffnen (am besten als ganze Seite) und neu laden.</li><li>Auf „Als Mac-App installieren“ klicken oder im Menü des Artifacts „Install as app“ wählen.</li></ol><p class="hint">Status hier: ${inst?'Installation in dieser Ansicht nicht verfügbar':'keine Claude-Umgebung gefunden'}.</p>`,[{t:'OK',pri:1}]);
  const offer=async st=>{
   if(st==='opened'||st==='cancelled')return;
-  const open=st==='installed'&&desktop.install.open;
-  if(open||st==='available'){b.hidden=false;b.textContent=open?'Mac-App öffnen':'Als Mac-App installieren';
-   b.onclick=()=>desktop.install[open?'open':'request']().then(offer,()=>{})}
-  else b.hidden=true;
+  const open=st==='installed'&&inst.open;
+  b.hidden=false;
+  if(open||st==='available'){b.textContent=open?'Mac-App öffnen':'Als Mac-App installieren';b.onclick=()=>inst[open?'open':'request']().then(r=>{if(r==='unavailable'||r==='failed'){mc.toast('Installation nicht möglich ('+r+')');explain()}else offer(r)},e=>{mc.toast('Installation nicht möglich: '+(e.message||e))})}
+  else if(st==='installed'){b.textContent='Mac-App ist installiert';b.onclick=()=>mc.toast('Öffne MotionCut über das Dock oder den Programme-Ordner.')}
+  else{b.textContent='Als Mac-App installieren';b.onclick=explain}
  };
- try{offer(await desktop.install.state())}catch(e){}
+ if(window.claude){try{offer(inst?await inst.state():'unavailable')}catch(e){offer('unavailable')}}
 }
 }
 </script>

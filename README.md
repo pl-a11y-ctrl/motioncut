@@ -26,13 +26,29 @@ Während der Wiedergabe einen Hotkey drücken: MotionCut setzt einen Clip von *V
 Kompositionen, Import von Video/Bild/Audio, Text- und Farbflächen-Ebenen, Timeline mit Verschieben/Trimmen/Teilen,
 Keyframes mit Easy Ease, Effekte, Mischmodi, Rückgängig/Wiederholen und Rendern als MP4/WebM mit Ton.
 
-## Als Mac-App
+## Download für den Mac
 
-In der Claude-Desktop-App das MotionCut-Artifact öffnen und „Als App installieren“ wählen (oder den Button „Als Mac-App installieren“ in der Kopfzeile). Die App bekommt ein eigenes Fenster, Icon und eine Menüleiste (Ablage, Bearbeiten, Ebene, Ansicht, Hilfe).
+**[MotionCut für macOS herunterladen](https://github.com/pl-a11y-ctrl/motioncut/releases/latest)**
+
+- `MotionCut-…-arm64.dmg` für Apple-Silicon-Macs (M1–M4)
+- `MotionCut-…-x64.dmg` für Intel-Macs
+
+DMG öffnen, MotionCut in den Ordner „Programme“ ziehen. Die App ist nicht von Apple signiert:
+beim ersten Start Rechtsklick auf MotionCut → **Öffnen**. Meldet macOS „beschädigt“, im Terminal ausführen:
+
+```bash
+xattr -cr /Applications/MotionCut.app
+```
+
+In der App werden importierte Videos, Bilder und das Projekt automatisch in `~/Filme/MotionCut` gespeichert
+(`Medien/`, `Exporte/`, `Projekt.motioncut.json`) und beim nächsten Start wieder geladen.
+
+Neue Version bauen: Tag pushen (`git tag v1.0.1 && git push origin v1.0.1`) – GitHub Actions baut die DMGs und hängt sie an das Release.
 
 ## Starten
 
-Keine Installation nötig: `index.html` in einem aktuellen Browser (Chrome, Edge, Firefox) öffnen.
+Im Browser: `index.html` in Chrome, Edge oder Firefox öffnen.
+Als Desktop-App aus dem Quellcode: `npm install && npm start`.
 
 ## Tastenkürzel
 
