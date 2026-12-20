@@ -21,6 +21,13 @@ Während der Wiedergabe einen Hotkey drücken: MotionCut setzt einen Clip von *V
 - Highlight-Komposition mit Überblendung
 - Export der Schnittliste als CSV oder EDL (CMX3600)
 
+## Text
+
+„Text“ in der Kopfzeile (Mac-App: Ebene → Neue Textebene) öffnet den Text-Dialog mit Live-Vorschau:
+Vorlagen (Titel, Untertitel, Bauchbinde, Zitat, Kontur-Text), Schrift, Größe, Stil, Farbe, Ausrichtung, Kontur,
+Hintergrundbox, Schatten, Position, Dauer ab Abspielkopf und sanftes Ein-/Ausblenden.
+Doppelklick auf einen Text im Bild (oder im Clip-Menü „Text bearbeiten“) öffnet ihn wieder.
+
 ## Spuren und Ordner
 
 - Clips lassen sich nicht vor 00:00 schieben.

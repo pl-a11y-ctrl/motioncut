@@ -169,6 +169,8 @@ textarea{width:100%;resize:vertical}
 #toast.on{opacity:1;transform:translateX(-50%)}
 #dlg{position:fixed;inset:0;background:#000a;display:grid;place-items:center;z-index:40;padding:16px}
 #dlg[hidden]{display:none}
+#dlg.side{background:transparent;pointer-events:none;place-items:center end}
+#dlg.side .box{pointer-events:auto;width:min(400px,100%);box-shadow:0 20px 60px #000c;max-height:calc(100vh - 32px)}
 #dlg .box{background:var(--p);border:1px solid var(--ln);border-radius:10px;width:min(520px,100%);max-height:90vh;overflow:auto;padding:18px 20px}
 #dlg h2{font-size:17px;color:var(--ink);margin-bottom:12px}
 #dlg .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
@@ -384,8 +386,20 @@ function mkLayer(kind,o){
  if(w&&h&&(w>c.w||h>c.h))L.p.scale=r2(Math.min(c.w/w,c.h/h)*100);
  return L;
 }
+const tFont=T=>`${T.italic?'italic ':''}${T.weight||400} ${T.size}px "${T.font}",sans-serif`;
+const tPad=T=>T.box?Math.round(T.size*0.35):0;
+function hexA(h,a){const n=parseInt(h.slice(1),16);return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`}
+function drawText(x,L){
+ const T=L.text,[w,h]=lsize(L),pd=tPad(T),lh=T.size*1.15,sw=T.stroke||0;
+ if(T.box){x.fillStyle=hexA(T.boxColor||'#000000',(T.boxOpacity??60)/100);x.beginPath();x.roundRect(0,0,w,h,Math.round(T.size*0.12));x.fill()}
+ x.font=tFont(T);x.textBaseline='top';x.lineJoin='round';
+ T.str.split('\n').forEach((ln,j)=>{const lw=x.measureText(ln).width,al=T.align||'center';
+  const tx=al==='left'?pd+sw/2:al==='right'?w-pd-sw/2-lw:(w-lw)/2,ty=pd+j*lh+(lh-T.size)/2;
+  if(sw>0){x.strokeStyle=T.strokeColor||'#000000';x.lineWidth=sw;x.strokeText(ln,tx,ty)}
+  x.fillStyle=T.color;x.fillText(ln,tx,ty)});
+}
 function lsize(L){
- if(L.kind==='text'){const T=L.text;MX.font=`${T.weight||400} ${T.size}px "${T.font}",sans-serif`;const ls=T.str.split('\n');return [Math.max(1,...ls.map(l=>MX.measureText(l).width)),ls.length*T.size*1.15]}
+ if(L.kind==='text'){const T=L.text;MX.font=tFont(T);const ls=T.str.split('\n'),pd=tPad(T);return [Math.max(1,...ls.map(l=>MX.measureText(l).width))+2*pd+(T.stroke||0),ls.length*T.size*1.15+2*pd]}
  if(L.kind==='solid')return [L.solid.w,L.solid.h];
  const m=media(L.mid); if(!m||m.kind==='audio')return [0,0]; return [m.w||0,m.h||0];
 }
@@ -467,7 +481,7 @@ function renderComp(x,c,t,res){
   x.save();x.globalAlpha=clamp(val(L,'op',t)/100,0,1);x.globalCompositeOperation=L.blend;x.filter=filterStr(L);
   x.setTransform(base.multiply(mat(L,t)));
   const st=t-L.start;
-  if(L.kind==='text'){const T=L.text;x.font=`${T.weight||400} ${T.size}px "${T.font}",sans-serif`;x.fillStyle=T.color;x.textBaseline='top';const w=lsize(L)[0];T.str.split('\n').forEach((ln,j)=>x.fillText(ln,(w-x.measureText(ln).width)/2,j*T.size*1.15))}
+  if(L.kind==='text')drawText(x,L);
   else if(L.kind==='solid'){x.fillStyle=L.solid.color;x.fillRect(0,0,L.solid.w,L.solid.h)}
   else if(m){
    if(m.kind==='gen')genDraw(x,st,m.w,m.h);
@@ -862,13 +876,14 @@ function openClipMenu(L,cut,x,y){
   <button class="it2" data-m="newmove">Neuer Ordner und hierher verschieben</button>
   ${others.length?`<div class="lbl">In Komposition</div>${others.map(row).join('')}`:''}
   ${cut?`<hr><div class="lbl">Nur Auto-Schnitt-Clip ${cut.n} (${secs(cut.b-cut.a)}) kopieren nach</div>${fo.map(f=>`<button class="it2" data-m="cut" data-t="${f.id}">${esc(f.name)}</button>`).join('')}<button class="it2" data-m="cutnew">Neuer Ordner</button>`:''}
-  <hr><button class="it2" data-m="props">Eigenschaften &amp; Effekte</button>`;
- CTX={ids,cut};ctx.hidden=false;
+  <hr>${L.kind==='text'?'<button class="it2" data-m="tedit">Text bearbeiten</button>':''}<button class="it2" data-m="props">Eigenschaften &amp; Effekte</button>`;
+ CTX={ids,cut,lid:L.id};ctx.hidden=false;
  const w=ctx.offsetWidth,h=ctx.offsetHeight;ctx.style.left=Math.max(6,Math.min(x,innerWidth-w-6))+'px';ctx.style.top=Math.max(6,Math.min(y,innerHeight-h-6))+'px';
  ctx.querySelector('button')?.focus();
 }
-ctx.addEventListener('click',e=>{const b=e.target.closest('button[data-m]');if(!b||!CTX)return;const {ids,cut}=CTX,m=b.dataset.m,t=b.dataset.t;closeCtx();
+ctx.addEventListener('click',e=>{const b=e.target.closest('button[data-m]');if(!b||!CTX)return;const {ids,cut,lid}=CTX,m=b.dataset.m,t=b.dataset.t;closeCtx();
  if(m==='props'){U.tab='layer';renderSide();return}
+ if(m==='tedit'){const l=layer(lid);if(l)textDialog(l);return}
  commit();
  if(m==='move'||m==='copy')moveLayersTo(ids,t,m==='copy');
  else if(m==='newmove'){const f=newFolder();moveLayersTo(ids,f.id,false)}
@@ -923,6 +938,7 @@ tlLeft.addEventListener('dragend',()=>{dragLayer=null;$$('.drag-over').forEach(x
 /* ---------- viewer interaction ---------- */
 function hitView(px,py){const c=comp(),t=U.t;for(const L of c.layers){if(!L.vis||L.lock||t<L.in||t>=L.out)continue;const[w,h]=lsize(L);if(!w)continue;const p=mat(L,t).inverse().transformPoint({x:px,y:py});if(p.x>=0&&p.y>=0&&p.x<=w&&p.y<=h)return L}return null}
 let VD=null;
+ov.addEventListener('dblclick',e=>{const c=comp(),k=c.w/ov.clientWidth,L=hitView(e.offsetX*k,e.offsetY*k);if(L&&L.kind==='text')textDialog(L)});
 ov.addEventListener('pointerdown',e=>{
  const c=comp(),k=c.w/ov.clientWidth,px=e.offsetX*k,py=e.offsetY*k;
  let L=[...U.sel].map(layer).find(l=>l&&!l.lock&&l.vis&&U.t>=l.in&&U.t<l.out&&(()=>{const[w,h]=lsize(l);const p=mat(l,U.t).inverse().transformPoint({x:px,y:py});return p.x>=0&&p.y>=0&&p.x<=w&&p.y<=h})());
@@ -992,7 +1008,11 @@ function sideLayer(){
  ${L.kind==='text'?`<div class="sec"><h3>Text</h3><textarea rows="2" data-f="text.str">${esc(L.text.str)}</textarea>
   <div class="f"><span>Schrift</span><select data-f="text.font">${FONTS.map(f=>`<option${f===L.text.font?' selected':''}>${f}</option>`).join('')}</select></div>
   <div class="f"><span>Größe</span><span class="in"><input type="number" min="4" value="${L.text.size}" data-f="text.size"> px</span></div>
-  <div class="f"><span>Farbe</span><input type="color" value="${L.text.color}" data-f="text.color"></div></div>`:''}
+  <div class="f"><span>Farbe</span><input type="color" value="${L.text.color}" data-f="text.color"></div>
+  <div class="f"><span>Ausrichtung</span><select data-f="text.align">${[['left','Links'],['center','Mitte'],['right','Rechts']].map(([v,n])=>`<option value="${v}"${(L.text.align||'center')===v?' selected':''}>${n}</option>`).join('')}</select></div>
+  <div class="f"><span>Kontur</span><span class="in"><input type="number" min="0" max="60" value="${L.text.stroke||0}" data-f="text.stroke"> px <input type="color" value="${L.text.strokeColor||'#000000'}" data-f="text.strokeColor"></span></div>
+  <div class="f"><span>Hintergrund</span><span class="in"><input type="checkbox" data-f="text.box"${L.text.box?' checked':''}> <input type="color" value="${L.text.boxColor||'#000000'}" data-f="text.boxColor"> <input type="number" min="0" max="100" value="${L.text.boxOpacity??60}" data-f="text.boxOpacity"> %</span></div>
+  <div class="btns"><button data-a="tedit">Im Text-Dialog bearbeiten</button></div></div>`:''}
  ${L.kind==='solid'?`<div class="sec"><h3>Farbfläche</h3><div class="f"><span>Farbe</span><input type="color" value="${L.solid.color}" data-f="solid.color"></div><div class="f"><span>Größe</span><span class="in"><input type="number" value="${L.solid.w}" data-f="solid.w"> × <input type="number" value="${L.solid.h}" data-f="solid.h"></span></div></div>`:''}
  <div class="sec"><h3>Ebene</h3>
   <div class="f"><span>Mischmodus</span><select data-f="blend">${BLENDS.map(([v,n])=>`<option value="${v}"${v===L.blend?' selected':''}>${n}</option>`).join('')}</select></div>
@@ -1022,6 +1042,7 @@ function setF(L,f,i){
  const path=f.split('.');let o=L;while(path.length>1)o=o[path.shift()];o[path[0]]=v;
  if(f.startsWith('fx.')){const def=FX.find(x=>'fx.'+x.id===f);i.nextElementSibling.textContent=v+def.u}
  if(f==='label'||f==='name')renderTL();
+ if(f.startsWith('text.')&&!L.k.anchor){const[w,h]=lsize(L);L.p.anchor=[w/2,h/2]}
  reqDraw();
 }
 side.addEventListener('click',e=>{
@@ -1046,6 +1067,7 @@ side.addEventListener('click',e=>{
   else if(a==='ldup'){const R=cloneLayer(L);R.name+=' Kopie';c.layers.splice(i,0,R);U.sel=new Set([R.id])}
   else if(a==='ldel'){delLayers()}
   else if(a==='fxreset')FX.forEach(f=>L.fx[f.id]=f.def);
+  else if(a==='tedit'){hist.pop();textDialog(L);return}
  }
  renderTL();renderSide();reqDraw();
 });
@@ -1054,14 +1076,17 @@ function delLayers(){const c=comp();c.layers=c.layers.filter(L=>!U.sel.has(L.id)
 /* ---------- dialogs, toast, clipboard, downloads ---------- */
 let toastT=0;
 function toast(s){const t=$('#toast');t.textContent=s;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),2600)}
-function dialog(html,acts){
+let DLG_CANCEL=null;
+function dialog(html,acts,opt={}){
+ DLG_CANCEL=opt.cancel||null;$('#dlg').classList.toggle('side',!!opt.side);
  $('#dlgBox').innerHTML=html+`<div class="acts">${acts.map((a,i)=>`<button data-i="${i}" class="${a.pri?'pri':''}">${a.t}</button>`).join('')}</div>`;
  $('#dlg').hidden=false;
  $('#dlgBox .acts').onclick=e=>{const b=e.target.closest('[data-i]');if(!b)return;const a=acts[+b.dataset.i];if(a.fn&&a.fn()===false)return;closeDlg()};
  setTimeout(()=>$('#dlgBox input,#dlgBox button')?.focus(),30);
 }
-function closeDlg(){$('#dlg').hidden=true}
-$('#dlg').addEventListener('pointerdown',e=>{if(e.target.id==='dlg'&&!REC)closeDlg()});
+function closeDlg(){$('#dlg').hidden=true;DLG_CANCEL=null}
+function cancelDlg(){const f=DLG_CANCEL;closeDlg();if(f)f()}
+$('#dlg').addEventListener('pointerdown',e=>{if(e.target.id==='dlg'&&!REC&&!$('#dlg').classList.contains('side'))cancelDlg()});
 async function copyText(s,what){
  try{await navigator.clipboard.writeText(s);toast(`${what} in die Zwischenablage kopiert`)}
  catch(e){dialog(`<h2>${what} kopieren</h2><textarea rows="12" id="cpy" readonly>${esc(s)}</textarea>`,[{t:'Schließen'}]);setTimeout(()=>$('#cpy').select(),40)}
@@ -1084,7 +1109,7 @@ function compDialog(c,isNew){
  $('#dP').onchange=e=>{if(!e.target.value)return;const[w,h]=e.target.value.split('x');$('#dW').value=w;$('#dH').value=h};
 }
 function keysDialog(){
- const k=[['Leertaste','Abspielen / Pause'],...S.presets.map(p=>[p.key.toUpperCase(),`Auto-Schnitt „${p.name}“: −${secs(p.pre)} / +${secs(p.post)}`]),['← / →','Ein Bild zurück / vor (Umschalt: 10 Bilder)'],['Pos1 / Ende','Anfang / Ende'],['F','Vollbild-Viewer ein/aus (Esc beendet)'],['J / K','Vorheriger / nächster Keyframe oder Clipgrenze'],['I / O','Zum In- / Out-Punkt der Ebene'],['B / N','Arbeitsbereich Anfang / Ende setzen'],['[ / ]','Ebene am Abspielkopf beginnen / enden lassen'],['Alt+[ / Alt+]','Anfang / Ende auf Abspielkopf trimmen'],['Strg+Umschalt+D','Ebene am Abspielkopf teilen'],['Strg+D','Ebene duplizieren'],['Entf','Auswahl löschen (Keyframes, Clip oder Ebenen)'],['P S R T A','Position, Skalierung, Drehung, Deckkraft, Ankerpunkt einblenden'],['U','Animierte Eigenschaften einblenden'],['F9','Easy Ease auf ausgewählte Keyframes'],['+ / −','Timeline zoomen'],['#','Timeline einpassen'],['Strg+Z / Strg+Umschalt+Z','Rückgängig / Wiederholen'],['Strg+A','Alle Ebenen auswählen']];
+ const k=[['Leertaste','Abspielen / Pause'],...S.presets.map(p=>[p.key.toUpperCase(),`Auto-Schnitt „${p.name}“: −${secs(p.pre)} / +${secs(p.post)}`]),['← / →','Ein Bild zurück / vor (Umschalt: 10 Bilder)'],['Pos1 / Ende','Anfang / Ende'],['F','Vollbild-Viewer ein/aus (Esc beendet)'],['Doppelklick auf Text','Text bearbeiten'],['J / K','Vorheriger / nächster Keyframe oder Clipgrenze'],['I / O','Zum In- / Out-Punkt der Ebene'],['B / N','Arbeitsbereich Anfang / Ende setzen'],['[ / ]','Ebene am Abspielkopf beginnen / enden lassen'],['Alt+[ / Alt+]','Anfang / Ende auf Abspielkopf trimmen'],['Strg+Umschalt+D','Ebene am Abspielkopf teilen'],['Strg+D','Ebene duplizieren'],['Entf','Auswahl löschen (Keyframes, Clip oder Ebenen)'],['P S R T A','Position, Skalierung, Drehung, Deckkraft, Ankerpunkt einblenden'],['U','Animierte Eigenschaften einblenden'],['F9','Easy Ease auf ausgewählte Keyframes'],['+ / −','Timeline zoomen'],['#','Timeline einpassen'],['Strg+Z / Strg+Umschalt+Z','Rückgängig / Wiederholen'],['Strg+A','Alle Ebenen auswählen']];
  dialog(`<h2>Tastenkürzel</h2><table>${k.map(([a,b])=>`<tr><td><kbd>${esc(a)}</kbd></td><td>${esc(b)}</td></tr>`).join('')}</table><p class="hint">Auto-Schnitt-Tasten und Zeiten änderst du im Panel „Auto-Schnitt“.</p>`,[{t:'Schließen',pri:1}]);
 }
 
@@ -1128,7 +1153,7 @@ document.addEventListener('keydown',e=>{
   if(e.key!=='Escape'&&p){const k=e.key.toLowerCase();if(k.length!==1||k===' '){toast('Bitte eine Buchstaben- oder Zifferntaste wählen')}else if(S.presets.some(q=>q!==p&&q.key===k)){toast(`„${k.toUpperCase()}“ ist schon einem anderen Preset zugewiesen`)}else{commit();p.key=k;saveAC();toast(RESERVED.has(k)?`„${k.toUpperCase()}“ ersetzt jetzt das normale Tastenkürzel`:`Hotkey für „${p.name}“: ${k.toUpperCase()}`)}}
   renderSide();return}
  if(CTX){if(e.key==='Escape'){e.preventDefault();closeCtx()}return}
- if(!$('#dlg').hidden){if(e.key==='Escape'&&!REC)closeDlg();return}
+ if(!$('#dlg').hidden){if(e.key==='Escape'&&!REC)cancelDlg();return}
  const tg=e.target;if(tg.matches('input:not([type=range]):not([type=checkbox]),textarea,select')){if(e.key==='Escape')tg.blur();if(e.key==='Enter'&&tg.matches('input'))tg.blur();return}
  const c=comp(),k=e.key.toLowerCase(),mod=e.ctrlKey||e.metaKey,f=1/c.fps;
  if(k===' '){e.preventDefault();toggle();return}
@@ -1184,7 +1209,62 @@ function selAll(){U.sel=new Set(comp().layers.map(L=>L.id));renderTL();renderSid
 $('#bUndo').onclick=undo;$('#bRedo').onclick=redo;$('#bKeys').onclick=keysDialog;$('#bRender').onclick=renderDialog;
 $('#bNewComp').onclick=()=>{const c=comp();compDialog({name:'Komp '+(S.comps.length+1),w:c.w,h:c.h,fps:c.fps,dur:Math.max(300,c.dur),bg:'#101114'},true)};
 $('#bCompSet').onclick=()=>compDialog(comp(),false);
-$('#bText').onclick=()=>{commit();const L=mkLayer('text',{name:'Text',text:{str:'Neuer Text',size:140,color:'#ffffff',font:'Archivo Black',weight:400}});comp().layers.unshift(L);U.sel=new Set([L.id]);U.tab='layer';refresh();setTimeout(()=>$('#sideBody textarea')?.select(),30)};
+const TPRE={
+ titel:{n:'Titel',str:'Titel',font:'Archivo Black',size:160,weight:400,color:'#ffffff',align:'center',stroke:0,box:false,pos:'mitte',shadow:14},
+ unter:{n:'Untertitel',str:'Hier steht der Untertitel',font:'IBM Plex Sans',size:60,weight:600,color:'#ffffff',align:'center',stroke:0,box:true,boxColor:'#000000',boxOpacity:65,pos:'unten',shadow:0},
+ bauch:{n:'Bauchbinde',str:'Vorname Nachname\nFunktion',font:'Bebas Neue',size:80,weight:400,color:'#ffffff',align:'left',stroke:0,box:true,boxColor:'#ff6a3d',boxOpacity:92,pos:'unten-links',shadow:0},
+ zitat:{n:'Zitat',str:'„Ein gutes Zitat\nüber zwei Zeilen.“',font:'Playfair Display',size:96,weight:700,italic:true,color:'#ffffff',align:'center',stroke:0,box:false,pos:'mitte',shadow:10},
+ kontur:{n:'Kontur-Text',str:'WOW',font:'Archivo Black',size:220,weight:400,color:'#ffd166',align:'center',stroke:14,strokeColor:'#111111',box:false,pos:'mitte',shadow:0},
+};
+const TPOS=[['oben','Oben'],['mitte','Mitte'],['unten','Unten'],['unten-links','Unten links'],['oben-links','Oben links'],['frei','Frei (nicht ändern)']];
+function placeText(L,pos){
+ const c=comp(),[w,h]=lsize(L);if(!L.k.anchor)L.p.anchor=[w/2,h/2];if(pos==='frei'||L.k.pos)return;
+ const sc=val(L,'scale',U.t)/100,mx=c.w*0.07,my=c.h*0.09,hw=w*sc/2,hh=h*sc/2;
+ const y=pos.startsWith('oben')?my+hh:pos.startsWith('unten')?c.h-my-hh:c.h/2;
+ const x=pos.endsWith('links')?mx+hw:c.w/2;
+ L.p.pos=[Math.round(x),Math.round(y)];
+}
+function textDialog(L0){
+ const isNew=!L0,snap=JSON.stringify(S),c=comp();let L=L0;
+ if(isNew){const p=TPRE.titel;L=mkLayer('text',{name:'Text',start:snapF(U.t),text:{str:p.str,size:p.size,color:p.color,font:p.font,weight:p.weight,align:p.align,stroke:0,strokeColor:'#000000',box:false,boxColor:'#000000',boxOpacity:60}});
+  L.out=Math.min(L.in+5,Math.max(L.in+5,c.dur));L.fx.shadow=p.shadow;c.layers.unshift(L);U.sel=new Set([L.id]);L._pos='mitte';placeText(L,'mitte');refresh()}
+ const T=L.text,id=L.id;
+ const opt=(arr,v)=>arr.map(([k,n])=>`<option value="${k}"${k===v?' selected':''}>${n}</option>`).join('');
+ dialog(`<h2>${isNew?'Text hinzufügen':'Text bearbeiten'}</h2>
+  ${isNew?`<div class="f"><span>Vorlage</span><select id="tP">${opt(Object.entries(TPRE).map(([k,v])=>[k,v.n]),'titel')}</select></div>`:''}
+  <textarea id="tS" rows="3" aria-label="Text">${esc(T.str)}</textarea>
+  <div class="f"><span>Schrift</span><select id="tF">${opt(FONTS.map(f=>[f,f]),T.font)}</select></div>
+  <div class="f"><span>Größe · Stil</span><span class="in"><input id="tZ" type="number" min="8" max="600" value="${T.size}"> px <select id="tW">${opt([['400','Normal'],['600','Halbfett'],['700','Fett']],String(T.weight||400))}</select> <label class="in"><input id="tI" type="checkbox"${T.italic?' checked':''}> kursiv</label></span></div>
+  <div class="f"><span>Farbe</span><span class="in"><input id="tC" type="color" value="${T.color}"> <select id="tA">${opt([['left','Links'],['center','Mitte'],['right','Rechts']],T.align||'center')}</select></span></div>
+  <div class="f"><span>Kontur</span><span class="in"><input id="tK" type="number" min="0" max="60" value="${T.stroke||0}"> px <input id="tKC" type="color" value="${T.strokeColor||'#000000'}"></span></div>
+  <div class="f"><span>Hintergrund</span><span class="in"><input id="tB" type="checkbox"${T.box?' checked':''}> <input id="tBC" type="color" value="${T.boxColor||'#000000'}"> <input id="tBO" type="number" min="0" max="100" value="${T.boxOpacity??60}"> %</span></div>
+  <div class="f"><span>Schatten</span><span class="in"><input id="tSh" type="range" min="0" max="60" value="${L.fx.shadow||0}" style="flex:1;accent-color:var(--ac)"></span></div>
+  <div class="f"><span>Position</span><select id="tPo">${opt(TPOS,isNew?'mitte':'frei')}</select></div>
+  <div class="f"><span>Dauer</span><span class="in"><input id="tD" type="number" min="0.1" step="0.5" value="${r2(L.out-L.in)}"> s ab ${tc(L.in)}</span></div>
+  <div class="f"><span>Blende</span><label class="in"><input id="tFa" type="checkbox"${isNew||L.k.op?' checked':''}${!isNew&&L.k.op?' disabled':''}> sanft ein- und ausblenden</label></div>
+  <p class="hint">Die Vorschau zeigt Änderungen sofort. Später bearbeiten: Doppelklick auf den Text im Bild.</p>`,
+ [{t:'Abbrechen',fn:()=>{restore()}},{t:isNew?'Hinzufügen':'Übernehmen',pri:1,fn:()=>{
+  const l=layer(id);if(!l)return;
+  if($('#tFa').checked&&!$('#tFa').disabled&&!l.k.op){const f=Math.min(0.5,(l.out-l.in)/3),o=l.p.op;l.k.op=[{id:uid(),t:l.in,v:0,e:1},{id:uid(),t:l.in+f,v:o,e:1},{id:uid(),t:l.out-f,v:o,e:1},{id:uid(),t:l.out,v:0,e:1}]}
+  const ln=l.text.str.split('\n')[0].trim();if(isNew||l.name==='Text')l.name=ln?ln.slice(0,40):'Text';
+  hist.push(snap);fut=[];refresh();if(l.k.op&&U.t<l.in+0.5)seek(Math.min(l.out-1/fps(),l.in+0.5));toast(isNew?'Text hinzugefügt':'Text geändert')}}],
+ {side:true,cancel:()=>restore()});
+ function restore(){S=JSON.parse(snap);cleanSel();refresh()}
+ const box=$('#dlgBox');
+ function apply(){
+  const l=layer(id);if(!l)return;const t=l.text;
+  t.str=$('#tS').value||' ';t.font=$('#tF').value;t.size=clamp(+$('#tZ').value||10,4,1000);t.weight=+$('#tW').value;t.italic=$('#tI').checked;
+  t.color=$('#tC').value;t.align=$('#tA').value;t.stroke=clamp(+$('#tK').value||0,0,200);t.strokeColor=$('#tKC').value;
+  t.box=$('#tB').checked;t.boxColor=$('#tBC').value;t.boxOpacity=clamp(+$('#tBO').value,0,100);l.fx.shadow=+$('#tSh').value;
+  const d=Math.max(1/fps(),+$('#tD').value||1);l.out=l.in+d;const cc=comp();if(l.out>cc.dur)cc.dur=Math.ceil(l.out);
+  placeText(l,$('#tPo').value);document.fonts&&document.fonts.load(tFont(t)).then(reqDraw).catch(()=>{});
+  drawTracks();reqDraw();
+ }
+ box.addEventListener('input',e=>{if(e.target.id!=='tP')apply()});
+ const tp=$('#tP');if(tp)tp.onchange=()=>{const p=TPRE[tp.value];$('#tS').value=p.str;$('#tF').value=p.font;$('#tZ').value=p.size;$('#tW').value=String(p.weight);$('#tI').checked=!!p.italic;$('#tC').value=p.color;$('#tA').value=p.align;$('#tK').value=p.stroke||0;$('#tKC').value=p.strokeColor||'#000000';$('#tB').checked=!!p.box;$('#tBC').value=p.boxColor||'#000000';$('#tBO').value=p.boxOpacity??60;$('#tSh').value=p.shadow||0;$('#tPo').value=p.pos;apply()};
+ setTimeout(()=>{const ta=$('#tS');ta.focus();ta.select()},40);
+}
+$('#bText').onclick=()=>textDialog(null);
 $('#bSolid').onclick=()=>{const c=comp();commit();const L=mkLayer('solid',{name:'Farbfläche',solid:{color:'#ff6a3d',w:c.w,h:c.h}});c.layers.push(L);U.sel=new Set([L.id]);U.tab='layer';refresh()};
 $('#bSplit').onclick=splitSel;
 $('#bTrimIn').onclick=()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'[',altKey:true}));
