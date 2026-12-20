@@ -43,7 +43,7 @@ xattr -cr /Applications/MotionCut.app
 In der App werden importierte Videos, Bilder und das Projekt automatisch in `~/Filme/MotionCut` gespeichert
 (`Medien/`, `Exporte/`, `Projekt.motioncut.json`) und beim nächsten Start wieder geladen.
 
-Neue Version bauen: Tag pushen (`git tag v1.0.1 && git push origin v1.0.1`) – GitHub Actions baut die DMGs und hängt sie an das Release.
+Neue Version: `version` in `package.json` erhöhen und auf `main` pushen – GitHub Actions baut die DMGs und legt das Release an.
 
 ## Starten
 
