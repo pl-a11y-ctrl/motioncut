@@ -121,6 +121,9 @@ textarea{width:100%;resize:vertical}
 .tlbar button{padding:4px 8px}
 .tlbar button.on{color:var(--ac);border-color:var(--ac)}
 .tlbar input[type=range]{width:120px;accent-color:var(--ac)}
+.tlbar .glue{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border:1px solid var(--ln);border-radius:6px;cursor:pointer;font-size:12px;user-select:none}
+.tlbar .glue:has(input:checked){color:var(--ac);border-color:var(--ac)}
+.tlbar .glue input{accent-color:var(--ac);margin:0}
 #tlHead{display:grid;grid-template-columns:var(--lw) minmax(0,1fr);border-bottom:1px solid var(--ln);height:30px}
 #tlHead .lh{display:flex;align-items:center;padding:0 10px;color:var(--dim);font-size:12px;gap:10px;border-right:1px solid var(--ln)}
 #ruler{width:100%;height:30px;display:block;cursor:pointer}
@@ -266,6 +269,7 @@ body.maxview #stage{background:#000}
     <button id="bTrimOut" title="Ende auf Abspielkopf trimmen (Alt+])">Ende trimmen</button>
     <button id="bWA" title="Arbeitsbereich: B = Anfang, N = Ende">Arbeitsbereich zurücksetzen</button>
     <button id="bSnap" class="on" title="Am Abspielkopf, an Ebenenkanten und Clips einrasten">Magnet</button>
+    <label class="glue" title="Clips innerhalb einer Spur lückenlos aneinanderheften – Lücken schließen sich beim Verschieben, Trimmen und Löschen automatisch"><input type="checkbox" id="cGlue"> Clips aneinanderheften</label>
     <span style="flex:1"></span>
     <span class="hint">Zoom</span>
     <input type="range" id="zoom" min="0" max="1000" value="400" aria-label="Timeline-Zoom">
@@ -438,6 +442,16 @@ function ensureTracks(c){
  c.layers.sort((a,b)=>ix.get(a.track)-ix.get(b.track)||b.in-a.in);
  return c.tracks;
 }
+/* Clips aneinanderheften: pro Spur Lücken schließen (Überblendungen mit Fade-in bleiben erhalten) */
+function fadeIn(L){const k=L.k.op;return k&&k.length>1&&Math.abs(k[0].t-L.in)<1e-3&&k[0].v===0?k[1].t-L.in:0}
+function trackStarts(c,ex){ensureTracks(c);const m=new Map();c.tracks.forEach(tr=>{const Ls=trackLayers(c,tr);if(Ls.some(L=>!ex||!ex.has(L.id)))m.set(tr.id,Math.min(...Ls.map(L=>L.in)))});return m}
+function glueComp(c,moved,anch){if(!S.glue||!c)return false;ensureTracks(c);let ch=false;const key=L=>moved&&moved.has(L.id)?L.in:(L.in+L.out)/2;
+ c.tracks.forEach(tr=>{const Ls=trackLayers(c,tr).sort((a,b)=>key(a)-key(b)||a.out-b.out);let cur=anch&&anch.has(tr.id)?anch.get(tr.id)+fadeIn(Ls[0]||{k:{}}):null;
+  Ls.forEach(L=>{if(cur!==null&&!L.lock){const tgt=Math.max(0,cur-fadeIn(L));const dt=snapF(tgt-L.in);
+    if(Math.abs(dt)>1e-6){L.start+=dt;L.in+=dt;L.out+=dt;Object.values(L.k).forEach(ks=>ks.forEach(k=>k.t+=dt));c.cuts.forEach(x=>{if(x.lid===L.id){x.a+=dt;x.b+=dt;x.t+=dt}});ch=true}}
+   cur=cur===null?L.out:Math.max(cur,L.out)})});
+ if(ch){ensureTracks(c);const e=montageEnd(c);if(e>c.dur)c.dur=Math.ceil(e)}
+ return ch}
 function trackOf(c,L){return c.tracks.find(t=>t.id===L.track)}
 function trackLayers(c,tr){return c.layers.filter(L=>L.track===tr.id)}
 function newTrack(c,idx,name){const tr={id:uid(),name:name||'Spur',open:false,show:null};c.tracks.splice(clamp(idx,0,c.tracks.length),0,tr);return tr}
@@ -855,7 +869,7 @@ tracks.addEventListener('pointerdown',e=>{
  if(h.cut){U.selCut=h.cut.id}
  if(L.lock){renderTL();renderSide();toast('Ebene ist gesperrt');return}
  const movers=comp().layers.filter(l=>U.sel.has(l.id)&&!l.lock).map(l=>({l,o:cp({start:l.start,in:l.in,out:l.out,k:l.k}),cuts:comp().cuts.filter(c=>c.lid===l.id).map(c=>[c,c.a,c.b,c.t])}));
- DR={kind:h.kind,L,t0:t,o:{start:L.start,in:L.in,out:L.out},cut:h.cut,co:h.cut?{a:h.cut.a,b:h.cut.b}:null,movers,snap,moved:false};
+ DR={kind:h.kind,L,t0:t,o:{start:L.start,in:L.in,out:L.out},cut:h.cut,co:h.cut?{a:h.cut.a,b:h.cut.b}:null,movers,snap,moved:false,anch:trackStarts(comp(),new Set(movers.map(m=>m.l.id)))};
  if(h.kind==='move')tracks.style.cursor='grabbing';
  renderTL();renderSide();
 });
@@ -889,7 +903,7 @@ tracks.addEventListener('pointermove',e=>{
 });
 const endDrag=e=>{if(!DR)return;
  $$('#projList .drop').forEach(x=>x.classList.remove('drop'));
- if(DR.dropComp){const ids=DR.movers.map(m=>m.l.id),snap=DR.snap,tid=DR.dropComp;DR=null;S=JSON.parse(snap);hist.push(snap);fut=[];moveLayersTo(ids,tid,!!(e&&e.altKey));return}if(DR.snap&&DR.moved){hist.push(DR.snap);fut=[];renderSide()}DR=null;tracks.style.cursor='default';renderTL()};
+ if(DR.dropComp){const ids=DR.movers.map(m=>m.l.id),snap=DR.snap,tid=DR.dropComp;DR=null;S=JSON.parse(snap);hist.push(snap);fut=[];moveLayersTo(ids,tid,!!(e&&e.altKey));return}if(DR.snap&&DR.moved){hist.push(DR.snap);fut=[];glueComp(comp(),DR.kind==='move'?new Set(DR.movers.map(m=>m.l.id)):null,DR.anch);renderSide();reqDraw()}DR=null;tracks.style.cursor='default';renderTL()};
 tracks.addEventListener('pointerup',endDrag);tracks.addEventListener('pointercancel',endDrag);
 tracks.addEventListener('dblclick',e=>{const h=hitTrack(e.offsetX,e.offsetY);if(h.L&&['move','trimIn','trimOut','cutA','cutB'].includes(h.kind))openClipMenu(h.L,h.cut,e.clientX,e.clientY)});
 const ctx=$('#ctx');let CTX=null;
@@ -1108,7 +1122,7 @@ side.addEventListener('click',e=>{
  }
  renderTL();renderSide();reqDraw();
 });
-function delLayers(){const c=comp();c.layers=c.layers.filter(L=>!U.sel.has(L.id));c.cuts=c.cuts.filter(x=>!U.sel.has(x.lid));U.sel.clear()}
+function delLayers(){const c=comp(),an=trackStarts(c);c.layers=c.layers.filter(L=>!U.sel.has(L.id));c.cuts=c.cuts.filter(x=>!U.sel.has(x.lid));U.sel.clear();glueComp(c,null,an)}
 
 /* ---------- dialogs, toast, clipboard, downloads ---------- */
 let toastT=0;
@@ -1311,6 +1325,7 @@ $('#bTrimIn').onclick=()=>document.dispatchEvent(new KeyboardEvent('keydown',{ke
 $('#bTrimOut').onclick=()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:']',altKey:true}));
 $('#bWA').onclick=()=>{commit();comp().wa=null;reqDraw()};
 $('#bSnap').onclick=e=>{U.snap=!U.snap;e.currentTarget.classList.toggle('on',U.snap)};
+$('#cGlue').onchange=e=>{commit();S.glue=e.target.checked;refresh();toast(S.glue?'Clips werden aneinandergeheftet':'Clips frei positionierbar')};
 $('#bFit').onclick=fitTL;
 $('#bFull').onclick=()=>setMax(!U.max);
 $('#zoom').oninput=e=>zoomTo(PPS_MIN*Math.pow(PPS_MAX/PPS_MIN,e.target.value/1000),X(U.t));
@@ -1347,7 +1362,7 @@ $('#split').addEventListener('pointermove',e=>{if(!SP)return;const h=clamp(SP.h-
 $('#split').addEventListener('pointerup',()=>{SP=null});
 const ro=new ResizeObserver(()=>{sizeViewer();drawAll()});ro.observe($('#stage'));ro.observe(tracks);ro.observe($('#tl'));
 
-function refresh(){cleanSel();renderProject();renderTL();renderSide();sizeViewer();setPlayBtn();syncMedia();drawAll()}
+function refresh(){glueComp(comp());const cg=$('#cGlue');if(cg)cg.checked=!!S.glue;cleanSel();renderProject();renderTL();renderSide();sizeViewer();setPlayBtn();syncMedia();drawAll()}
 
 /* ---------- boot ---------- */
 function start(d){
