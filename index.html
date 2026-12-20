@@ -1084,7 +1084,7 @@ function dialog(html,acts,opt={}){
  $('#dlgBox .acts').onclick=e=>{const b=e.target.closest('[data-i]');if(!b)return;const a=acts[+b.dataset.i];if(a.fn&&a.fn()===false)return;closeDlg()};
  setTimeout(()=>$('#dlgBox input,#dlgBox button')?.focus(),30);
 }
-function closeDlg(){$('#dlg').hidden=true;DLG_CANCEL=null}
+function closeDlg(){$('#dlg').hidden=true;DLG_CANCEL=null;$('#dlgBox').oninput=null}
 function cancelDlg(){const f=DLG_CANCEL;closeDlg();if(f)f()}
 $('#dlg').addEventListener('pointerdown',e=>{if(e.target.id==='dlg'&&!REC&&!$('#dlg').classList.contains('side'))cancelDlg()});
 async function copyText(s,what){
@@ -1260,7 +1260,7 @@ function textDialog(L0){
   placeText(l,$('#tPo').value);document.fonts&&document.fonts.load(tFont(t)).then(reqDraw).catch(()=>{});
   drawTracks();reqDraw();
  }
- box.addEventListener('input',e=>{if(e.target.id!=='tP')apply()});
+ box.oninput=e=>{if(e.target.id!=='tP')apply()};
  const tp=$('#tP');if(tp)tp.onchange=()=>{const p=TPRE[tp.value];$('#tS').value=p.str;$('#tF').value=p.font;$('#tZ').value=p.size;$('#tW').value=String(p.weight);$('#tI').checked=!!p.italic;$('#tC').value=p.color;$('#tA').value=p.align;$('#tK').value=p.stroke||0;$('#tKC').value=p.strokeColor||'#000000';$('#tB').checked=!!p.box;$('#tBC').value=p.boxColor||'#000000';$('#tBO').value=p.boxOpacity??60;$('#tSh').value=p.shadow||0;$('#tPo').value=p.pos;apply()};
  setTimeout(()=>{const ta=$('#tS');ta.focus();ta.select()},40);
 }
